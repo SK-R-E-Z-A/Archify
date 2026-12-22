@@ -18,7 +18,9 @@
         "minWidth": 1080,
         "minHeight": 680,
         "center": true,
-        "resizable": true
+        "resizable": true,
+        "theme": "Dark",
+        "backgroundColor": "#080708"
       }
     ],
     "security": {
@@ -28,7 +30,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis"
+    ],
     "category": "DeveloperTool",
     "shortDescription": "Local AI coding assistant with supervised task orchestration",
     "longDescription": "Archify plans, executes, verifies, and reviews coding tasks locally. It supports test adapters, OpenAI-compatible cloud planners, and local CLI coding agents.",
@@ -40,6 +44,10 @@
       "icons/icon.ico"
     ],
     "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller",
+        "silent": true
+      },
       "nsis": {
         "installMode": "currentUser"
       }

@@ -183,10 +183,10 @@ const STATE_COLORS: Record<TaskState, string> = {
   failed: "#ff8a8a",
   cancelled: "#f5c842",
   awaiting_approval: "#f5c842",
-  planning: "#6aa6ff",
-  executing: "#6aa6ff",
-  verifying: "#6aa6ff",
-  reviewing: "#6aa6ff",
+  planning: "var(--accent-text)",
+  executing: "var(--accent-text)",
+  verifying: "var(--accent-text)",
+  reviewing: "var(--accent-text)",
   retrying: "#f5c842",
   queued: "#9aa0ad",
   idle: "#9aa0ad",
@@ -322,7 +322,7 @@ export function TaskTimeline({
 
   if (!task) return null;
 
-  const taskStateColor = STATE_COLORS[task.state] || "#6aa6ff";
+  const taskStateColor = STATE_COLORS[task.state] || "var(--accent-text)";
   const taskLevelChanges = task.task_level_changes ?? collectTaskChangedFiles(task);
 
   return (
@@ -384,8 +384,8 @@ export function TaskTimeline({
                   padding: "8px 16px",
                   background: activeTab === tab.id ? "#21252d" : "transparent",
                   border: "none",
-                  borderBottom: `2px solid ${activeTab === tab.id ? "#6aa6ff" : "transparent"}`,
-                  color: activeTab === tab.id ? "#6aa6ff" : "#9aa0ad",
+                  borderBottom: `2px solid ${activeTab === tab.id ? "var(--accent-text)" : "transparent"}`,
+                  color: activeTab === tab.id ? "var(--accent-text)" : "#9aa0ad",
                   fontSize: 13,
                   fontWeight: 500,
                   cursor: "pointer",
@@ -485,7 +485,7 @@ function TimelineIterationCard({
     if (verdict === "blocked") return { label: "Blocked", color: "#ff8a8a" };
     if (executor?.timed_out) return { label: "Timed Out", color: "#ff8a8a" };
     if (executor?.exit_code !== null && executor?.exit_code !== 0) return { label: "Failed", color: "#ff8a8a" };
-    if (executor) return { label: "Executed", color: "#6aa6ff" };
+    if (executor) return { label: "Executed", color: "var(--accent-text)" };
     return { label: "Pending", color: "#9aa0ad" };
   };
 
@@ -516,7 +516,7 @@ function TimelineIterationCard({
           </div>
         </div>
         <div style={{ textAlign: "right", minWidth: 80 }}>
-          {isLatest && <span style={{ fontSize: 10, color: "#6aa6ff", background: "#173322", padding: "2px 6px", borderRadius: 4 }}>Latest</span>}
+          {isLatest && <span style={{ fontSize: 10, color: "var(--accent-text)", background: "#173322", padding: "2px 6px", borderRadius: 4 }}>Latest</span>}
         </div>
       </summary>
 
@@ -534,8 +534,8 @@ function TimelineIterationCard({
                 </div>
                 {executor.stdout.trim() && (
                   <details>
-                    <summary style={{ fontSize: 12, color: "#6aa6ff", cursor: "pointer" }}>stdout</summary>
-                    <pre style={{ marginTop: 8, fontSize: 11, background: "#0d1117", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 200 }}>{executor.stdout}</pre>
+                    <summary style={{ fontSize: 12, color: "var(--accent-text)", cursor: "pointer" }}>stdout</summary>
+                    <pre style={{ marginTop: 8, fontSize: 11, background: "var(--surface-3)", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 200 }}>{executor.stdout}</pre>
                   </details>
                 )}
                 {executor.stderr.trim() && (
@@ -594,7 +594,7 @@ function TimelineIterationCard({
             {iteration.verification_results.length > 0 ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {iteration.verification_results.map((v, idx) => (
-                  <div key={idx} style={{ background: "#0d1117", border: "1px solid #2f3542", borderRadius: 4, padding: 8 }}>
+                  <div key={idx} style={{ background: "var(--surface-3)", border: "1px solid #2f3542", borderRadius: 4, padding: 8 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
                       <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${v.status === "passed" ? "#73c69c" : v.status === "failed" ? "#ff8a8a" : "#9aa0ad"}22`, color: v.status === "passed" ? "#73c69c" : v.status === "failed" ? "#ff8a8a" : "#9aa0ad", fontWeight: 500, textTransform: "uppercase" }}>
                         {VERIFICATION_STATUS_LABELS[v.status]}
@@ -603,7 +603,7 @@ function TimelineIterationCard({
                       {v.exit_code !== null && <span style={{ fontSize: 11, color: "#9aa0ad" }}>exit {v.exit_code}</span>}
                     </div>
                     {v.output.trim() && (
-                      <pre style={{ fontSize: 10, background: "#0d1117", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 150 }}>{v.output}</pre>
+                      <pre style={{ fontSize: 10, background: "var(--surface-3)", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 150 }}>{v.output}</pre>
                     )}
                   </div>
                 ))}
@@ -637,7 +637,7 @@ function TimelineIterationCard({
                 )}
                 {review.suggested_fix && (
                   <details style={{ marginTop: 8 }}>
-                    <summary style={{ fontSize: 11, color: "#6aa6ff", cursor: "pointer" }}>Suggested Fix</summary>
+                    <summary style={{ fontSize: 11, color: "var(--accent-text)", cursor: "pointer" }}>Suggested Fix</summary>
                     <p style={{ marginTop: 8, fontSize: 12, color: "#b4b8c6" }}>{review.suggested_fix}</p>
                   </details>
                 )}
@@ -651,7 +651,7 @@ function TimelineIterationCard({
         {/* Coding Prompt */}
         <details style={{ marginTop: 16 }}>
           <summary style={{ fontSize: 11, color: "#9aa0ad", cursor: "pointer" }}>Coding Prompt Sent to Executor</summary>
-          <pre style={{ marginTop: 8, fontSize: 11, background: "#0d1117", padding: 12, borderRadius: 4, overflow: "auto", maxHeight: 300, whiteSpace: "pre-wrap" }}>{iteration.coding_prompt}</pre>
+          <pre style={{ marginTop: 8, fontSize: 11, background: "var(--surface-3)", padding: 12, borderRadius: 4, overflow: "auto", maxHeight: 300, whiteSpace: "pre-wrap" }}>{iteration.coding_prompt}</pre>
         </details>
       </div>
     </details>
@@ -725,7 +725,7 @@ function DetailsTab({ task }: { task: TaskRecord }) {
           {task.planning_context && (
             <details style={{ gridColumn: "1 / -1", marginTop: 8 }}>
               <summary style={{ fontSize: 11, color: "#9aa0ad", cursor: "pointer" }}>Planning Context</summary>
-              <pre style={{ marginTop: 8, fontSize: 11, background: "#0d1117", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 200 }}>{task.planning_context}</pre>
+              <pre style={{ marginTop: 8, fontSize: 11, background: "var(--surface-3)", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 200 }}>{task.planning_context}</pre>
             </details>
           )}
           {task.selected_skill_ids?.length && (
@@ -792,7 +792,7 @@ function VerificationTab({ task }: { task: TaskRecord }) {
             </summary>
             <div style={{ padding: "0 12 12" }}>
               {v.output.trim() ? (
-                <pre style={{ fontSize: 11, background: "#0d1117", padding: 12, borderRadius: 4, overflow: "auto", maxHeight: 300 }}>{v.output}</pre>
+                <pre style={{ fontSize: 11, background: "var(--surface-3)", padding: 12, borderRadius: 4, overflow: "auto", maxHeight: 300 }}>{v.output}</pre>
               ) : (
                 <p style={{ color: "#9aa0ad", padding: 12, margin: 0 }}>No output captured</p>
               )}
@@ -849,7 +849,7 @@ function ReviewTab({ task }: { task: TaskRecord }) {
               )}
               {review.suggested_fix && (
                 <details>
-                  <summary style={{ fontSize: 11, color: "#6aa6ff", cursor: "pointer" }}>Suggested Fix</summary>
+                  <summary style={{ fontSize: 11, color: "var(--accent-text)", cursor: "pointer" }}>Suggested Fix</summary>
                   <p style={{ marginTop: 8, color: "#b4b8c6" }}>{review.suggested_fix}</p>
                 </details>
               )}

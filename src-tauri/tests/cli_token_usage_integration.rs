@@ -5,6 +5,8 @@
 //! only the tracker primitives, so they catch regressions where CLI results are
 //! extracted but never reach analytics.
 
+mod common;
+
 use archify_lib::models::{CliTokenUsage, ExecutorResult, TaskRecord};
 use archify_lib::orchestrator::Orchestrator;
 use archify_lib::token_usage::TokenUsageTracker;
@@ -77,7 +79,7 @@ fn orchestrator_with_tracker(
 
 #[test]
 fn claude_cli_usage_reaches_aggregates_with_full_attribution() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let (orch, tracker) = orchestrator_with_tracker(dir.path(), task_record(TASK_ID, None));
 
     let recorded = orch.record_cli_usage(
@@ -181,7 +183,7 @@ fn claude_cli_usage_reaches_aggregates_with_full_attribution() {
 
 #[test]
 fn codex_cli_usage_is_recorded_without_double_counting_cached_input() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let (orch, tracker) = orchestrator_with_tracker(dir.path(), task_record(TASK_ID, None));
 
     let usage = CliTokenUsage {
@@ -220,7 +222,7 @@ fn codex_cli_usage_is_recorded_without_double_counting_cached_input() {
 
 #[test]
 fn missing_cli_usage_is_recorded_as_unknown_not_estimated() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let (orch, tracker) = orchestrator_with_tracker(dir.path(), task_record(TASK_ID, None));
 
     assert!(orch.record_cli_usage(
@@ -253,7 +255,7 @@ fn missing_cli_usage_is_recorded_as_unknown_not_estimated() {
 
 #[test]
 fn repeated_result_is_counted_once_but_a_new_iteration_is_counted() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let (orch, tracker) = orchestrator_with_tracker(dir.path(), task_record(TASK_ID, None));
     let result = executor_result(Some(claude_usage()));
 
@@ -273,7 +275,7 @@ fn repeated_result_is_counted_once_but_a_new_iteration_is_counted() {
 
 #[test]
 fn persisted_cli_usage_survives_reload_and_stays_deduplicated() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     {
         let (orch, tracker) = orchestrator_with_tracker(dir.path(), task_record(TASK_ID, None));
         assert!(orch.record_cli_usage(
@@ -316,7 +318,7 @@ fn persisted_cli_usage_survives_reload_and_stays_deduplicated() {
 
 #[test]
 fn configured_model_is_used_when_cli_reports_none() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let (orch, tracker) =
         orchestrator_with_tracker(dir.path(), task_record(TASK_ID, Some("configured-model")));
 
@@ -348,7 +350,7 @@ async fn real_process_executor_usage_flows_into_aggregates() {
     use archify_lib::providers::process_cli::ProcessCliExecutor;
     use tokio::sync::watch;
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let script = dir.path().join("emit-usage.cmd");
     std::fs::write(
         &script,
@@ -384,7 +386,7 @@ async fn real_process_executor_usage_flows_into_aggregates() {
 
 #[test]
 fn no_tracker_means_no_recording_and_no_panic() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let mut orch = Orchestrator::new_isolated(
         None,
         dir.path().join("history"),

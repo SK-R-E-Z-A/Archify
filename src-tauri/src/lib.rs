@@ -10,6 +10,8 @@ pub mod monitoring;
 pub mod orchestrator;
 pub mod providers;
 pub mod recovery_policy;
+mod recycle_bin;
+pub mod report_markdown;
 pub mod skills;
 pub mod stall_watchdog;
 pub mod terminal;
@@ -19,6 +21,32 @@ pub mod workspace;
 
 #[cfg(test)]
 mod tests;
+
+/// Scratch directories for tests. Never the system temp dir: writes under
+/// %TEMP% fail with "Access is denied" on this machine, so every fixture goes
+/// under target/scratch.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::path::PathBuf;
+
+    /// A new, empty directory that no other test can share.
+    pub fn scratch_root() -> PathBuf {
+        let dir = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch")
+            .join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).expect("create scratch dir");
+        dir
+    }
+
+    /// `scratch_root()` with a readable name, for fixtures that want one.
+    pub fn scratch_dir(label: &str) -> PathBuf {
+        let dir = scratch_root().join(label);
+        std::fs::create_dir_all(&dir).expect("create scratch dir");
+        dir
+    }
+}
 
 use instructions::{
     AppliedInstructionBlock, InstructionRecord, InstructionUpsertInput, InstructionValidationIssue,
@@ -187,9 +215,10 @@ async fn update_project(
 #[tauri::command]
 async fn remove_project(
     project_id: String,
+    delete_files: Option<bool>,
     workspace: tauri::State<'_, Workspace>,
 ) -> Result<(), String> {
-    workspace.remove_project(project_id).await
+    workspace.remove_project(project_id, delete_files).await
 }
 
 #[tauri::command]
@@ -651,6 +680,44 @@ async fn get_project_report(
 }
 
 #[tauri::command]
+async fn get_task_report_markdown(
+    task_id: String,
+    workspace: tauri::State<'_, Workspace>,
+) -> Result<String, String> {
+    let report = workspace.task_report(task_id).await?;
+    Ok(report_markdown::task_report_markdown(&report))
+}
+
+#[tauri::command]
+async fn get_project_report_markdown(
+    project_id: String,
+    workspace: tauri::State<'_, Workspace>,
+) -> Result<String, String> {
+    let report = workspace.project_report(project_id).await?;
+    Ok(report_markdown::project_report_markdown(&report))
+}
+
+#[tauri::command]
+async fn export_task_report_markdown(
+    task_id: String,
+    path: String,
+    workspace: tauri::State<'_, Workspace>,
+) -> Result<String, String> {
+    let report = workspace.task_report(task_id).await?;
+    report_markdown::export_markdown(&path, &report_markdown::task_report_markdown(&report))
+}
+
+#[tauri::command]
+async fn export_project_report_markdown(
+    project_id: String,
+    path: String,
+    workspace: tauri::State<'_, Workspace>,
+) -> Result<String, String> {
+    let report = workspace.project_report(project_id).await?;
+    report_markdown::export_markdown(&path, &report_markdown::project_report_markdown(&report))
+}
+
+#[tauri::command]
 async fn get_task_timeline(
     task_id: String,
     workspace: tauri::State<'_, Workspace>,
@@ -703,9 +770,12 @@ async fn validate_session_project(
 async fn send_session_message(
     session_id: String,
     content: String,
+    attachments: Option<Vec<String>>,
     workspace: tauri::State<'_, Workspace>,
 ) -> Result<SessionRecord, String> {
-    workspace.send_session_message(session_id, content).await
+    workspace
+        .send_session_message(session_id, content, attachments)
+        .await
 }
 
 #[tauri::command]
@@ -746,10 +816,11 @@ async fn update_session(
     session_id: String,
     title: Option<String>,
     project_id: Option<String>,
+    category: Option<String>,
     workspace: tauri::State<'_, Workspace>,
 ) -> Result<SessionRecord, String> {
     workspace
-        .update_session(session_id, title, project_id)
+        .update_session(session_id, title, project_id, category)
         .await
 }
 
@@ -799,10 +870,10 @@ fn list_instructions(
     let path = instruction_store_path(&app);
     let store = instructions::load_instruction_store(&path);
     let mut out = store.instructions;
-    if let Some(ref root) = project_root {
-        if !root.trim().is_empty() {
-            out.extend(instructions::discover_project_instruction_files(root));
-        }
+    if let Some(ref root) = project_root
+        && !root.trim().is_empty()
+    {
+        out.extend(instructions::discover_project_instruction_files(root));
     }
     // Filter view to relevant scope when project/task context given.
     if project_root.is_some() || project_id.is_some() || task_id.is_some() {
@@ -815,10 +886,10 @@ fn list_instructions(
                 if !r.managed {
                     return true;
                 } // discovered shown for the requested project
-                if let (Some(a), Some(b)) = (r.project_root.as_deref(), pr) {
-                    if dunce::canonicalize(a).ok() == dunce::canonicalize(b).ok() {
-                        return true;
-                    }
+                if let (Some(a), Some(b)) = (r.project_root.as_deref(), pr)
+                    && dunce::canonicalize(a).ok() == dunce::canonicalize(b).ok()
+                {
+                    return true;
                 }
                 if let (Some(a), Some(b)) = (r.project_id.as_deref(), pid) {
                     return a == b;
@@ -835,10 +906,10 @@ fn list_instructions(
                 if !r.managed {
                     return true;
                 }
-                if let (Some(a), Some(b)) = (r.project_root.as_deref(), pr) {
-                    if dunce::canonicalize(a).ok() == dunce::canonicalize(b).ok() {
-                        return true;
-                    }
+                if let (Some(a), Some(b)) = (r.project_root.as_deref(), pr)
+                    && dunce::canonicalize(a).ok() == dunce::canonicalize(b).ok()
+                {
+                    return true;
                 }
                 if let (Some(a), Some(b)) = (r.project_id.as_deref(), pid) {
                     return a == b;
@@ -965,10 +1036,10 @@ fn list_skills(
     let mut store = skills::load_skill_store(&path);
     skills::refresh_validation(&mut store, &library);
     let mut out = store.skills;
-    if let Some(ref root) = project_root {
-        if !root.trim().is_empty() {
-            out.extend(skills::discover_project_skills(root));
-        }
+    if let Some(ref root) = project_root
+        && !root.trim().is_empty()
+    {
+        out.extend(skills::discover_project_skills(root));
     }
     out.sort_by(|a, b| {
         a.managed
@@ -1325,6 +1396,10 @@ pub fn run() {
             list_activity,
             get_task_report,
             get_project_report,
+            get_task_report_markdown,
+            get_project_report_markdown,
+            export_task_report_markdown,
+            export_project_report_markdown,
             get_task_timeline,
             create_session,
             list_sessions,
@@ -1383,10 +1458,10 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             // Kill every shell and its descendants before the process exits.
-            if let tauri::RunEvent::Exit = event {
-                if let Some(manager) = app_handle.try_state::<terminal::TerminalManager>() {
-                    manager.close_all();
-                }
+            if let tauri::RunEvent::Exit = event
+                && let Some(manager) = app_handle.try_state::<terminal::TerminalManager>()
+            {
+                manager.close_all();
             }
         });
 }

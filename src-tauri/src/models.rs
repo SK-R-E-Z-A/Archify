@@ -128,11 +128,6 @@ impl TaskState {
         matches!(self, TaskState::AwaitingApproval)
     }
 
-    /// Whether the task is in a paused state.
-    pub fn is_paused(&self) -> bool {
-        false // Pause is not a task state in current architecture
-    }
-
     /// Whether this task is currently consuming one of the scheduler's
     /// concurrency slots. A plan waiting for approval does not block another
     /// task from planning or running.
@@ -546,6 +541,15 @@ impl TaskGraph {
         }
     }
 
+    /// Re-queue every component after the task-level reviewer rejects a
+    /// finished graph. Unlike `reset_for_retry`, completed components rerun too.
+    pub fn reset_for_rerun(&mut self) {
+        for component in &mut self.components {
+            component.state = ComponentState::Pending;
+            component.error = None;
+        }
+    }
+
     pub fn ready_ids(&self) -> Vec<String> {
         self.components
             .iter()
@@ -555,7 +559,7 @@ impl TaskGraph {
                     self.components
                         .iter()
                         .find(|other| other.id == *dep)
-                        .map_or(false, |p| p.state == ComponentState::Completed)
+                        .is_some_and(|p| p.state == ComponentState::Completed)
                 })
             })
             .map(|c| c.id.clone())
@@ -571,7 +575,7 @@ impl TaskGraph {
                     self.components
                         .iter()
                         .find(|other| other.id == *dep)
-                        .map_or(false, |p| {
+                        .is_some_and(|p| {
                             p.state == ComponentState::Failed || p.state == ComponentState::Skipped
                         })
                 })
@@ -587,12 +591,12 @@ impl TaskGraph {
             changed = false;
             let to_skip = self.blocked_ids();
             for id in to_skip {
-                if let Some(c) = self.components.iter_mut().find(|c| c.id == id) {
-                    if c.state != ComponentState::Skipped {
-                        c.state = ComponentState::Skipped;
-                        newly_skipped.push(id);
-                        changed = true;
-                    }
+                if let Some(c) = self.components.iter_mut().find(|c| c.id == id)
+                    && c.state != ComponentState::Skipped
+                {
+                    c.state = ComponentState::Skipped;
+                    newly_skipped.push(id);
+                    changed = true;
                 }
             }
         }
@@ -610,16 +614,6 @@ impl TaskGraph {
 
     pub fn is_blocked(&self) -> bool {
         !self.is_complete() && self.ready_ids().is_empty()
-    }
-
-    pub fn has_runnable(&self) -> bool {
-        !self.ready_ids().is_empty()
-            || self.components.iter().any(|c| {
-                matches!(
-                    c.state,
-                    ComponentState::Running | ComponentState::Verifying | ComponentState::Retrying
-                )
-            })
     }
 }
 
@@ -936,6 +930,19 @@ pub struct SessionMessage {
     pub exit_code: Option<i32>,
     #[serde(default)]
     pub error: Option<String>,
+    /// Files the user attached to this message. `content` keeps only the
+    /// user's own text; attachments are appended when the turn is delivered.
+    #[serde(default)]
+    pub attachments: Vec<SessionAttachment>,
+}
+
+/// A UTF-8 text file attached to a conversation message.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SessionAttachment {
+    pub name: String,
+    pub path: String,
+    pub bytes: u64,
+    pub content: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -973,6 +980,9 @@ pub struct SessionRecord {
     /// messages until restored.
     #[serde(default)]
     pub archived: bool,
+    /// Optional user-chosen category for grouping conversations.
+    #[serde(default)]
+    pub category: Option<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
@@ -1196,6 +1206,13 @@ pub struct TaskReport {
     pub known_facts: Vec<String>,
     #[serde(default)]
     pub unavailable: Vec<String>,
+    /// The error Archify itself recorded on the task, if any.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// Excerpt of each attempt's executor stdout, in attempt order (empty when
+    /// an attempt produced none). This is the agent's own account.
+    #[serde(default)]
+    pub executor_summaries: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]

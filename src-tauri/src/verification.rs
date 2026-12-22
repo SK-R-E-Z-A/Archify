@@ -682,10 +682,10 @@ async fn execute_verification_command(
 fn redact_known_secrets(text: &str) -> String {
     let mut redacted = text.to_string();
     for name in crate::constants::SECRET_ENV_VARS {
-        if let Ok(secret) = std::env::var(name) {
-            if !secret.is_empty() {
-                redacted = redacted.replace(&secret, "[REDACTED]");
-            }
+        if let Ok(secret) = std::env::var(name)
+            && !secret.is_empty()
+        {
+            redacted = redacted.replace(&secret, "[REDACTED]");
         }
     }
     redacted
@@ -1064,64 +1064,65 @@ pub async fn collect_changed_files(
         .stderr(Stdio::null());
 
     let status_output = timeout(Duration::from_secs(5), git_status.output()).await;
-    if let Ok(Ok(output)) = status_output {
-        if output.status.success() {
-            let out_str = String::from_utf8_lossy(&output.stdout);
-            let mut created = Vec::new();
-            let mut modified = Vec::new();
-            let mut deleted = Vec::new();
+    if let Ok(Ok(output)) = status_output
+        && output.status.success()
+    {
+        let out_str = String::from_utf8_lossy(&output.stdout);
+        let mut created = Vec::new();
+        let mut modified = Vec::new();
+        let mut deleted = Vec::new();
 
-            let mut records = out_str.split('\0');
-            while let Some(record) = records.next() {
-                if record.len() < 4 {
-                    continue;
-                }
-                let status = &record[..2];
-                let normalized = record[3..].replace('\\', "/");
-                let is_rename = status.contains('R') || status.contains('C');
-                let rename_source = if is_rename {
-                    records.next().map(|path| path.replace('\\', "/"))
-                } else {
-                    None
-                };
-                if normalized.is_empty() {
-                    continue;
-                }
+        let mut records = out_str.split('\0');
+        while let Some(record) = records.next() {
+            if record.len() < 4 {
+                continue;
+            }
+            let status = &record[..2];
+            let normalized = record[3..].replace('\\', "/");
+            let is_rename = status.contains('R') || status.contains('C');
+            let rename_source = if is_rename {
+                records.next().map(|path| path.replace('\\', "/"))
+            } else {
+                None
+            };
+            if normalized.is_empty() {
+                continue;
+            }
 
-                if is_rename {
-                    if !is_in_ignored_git_dir(&normalized, ignored_dirs) {
-                        created.push(normalized);
-                    }
-                    if let Some(original) = rename_source {
-                        if !original.is_empty() && !is_in_ignored_git_dir(&original, ignored_dirs) {
-                            deleted.push(original);
-                        }
-                    }
-                } else if is_in_ignored_git_dir(&normalized, ignored_dirs) {
-                    continue;
-                } else if status.contains('D') {
-                    deleted.push(normalized);
-                } else if status.contains('A') || status == "??" {
+            if is_rename {
+                if !is_in_ignored_git_dir(&normalized, ignored_dirs) {
                     created.push(normalized);
-                } else {
-                    modified.push(normalized);
                 }
+                if let Some(original) = rename_source
+                    && !original.is_empty()
+                    && !is_in_ignored_git_dir(&original, ignored_dirs)
+                {
+                    deleted.push(original);
+                }
+            } else if is_in_ignored_git_dir(&normalized, ignored_dirs) {
+                continue;
+            } else if status.contains('D') {
+                deleted.push(normalized);
+            } else if status.contains('A') || status == "??" {
+                created.push(normalized);
+            } else {
+                modified.push(normalized);
             }
+        }
 
-            let mut git_diff = Command::new("git");
-            git_diff.args(["diff", "HEAD", "--stat", "--"]);
-            for ignored in ignored_dirs {
-                let ignored = ignored.replace('\\', "/");
-                git_diff.arg(format!(":(exclude,glob)**/{}/**", ignored));
-            }
-            git_diff
-                .current_dir(root)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null());
+        let mut git_diff = Command::new("git");
+        git_diff.args(["diff", "HEAD", "--stat", "--"]);
+        for ignored in ignored_dirs {
+            let ignored = ignored.replace('\\', "/");
+            git_diff.arg(format!(":(exclude,glob)**/{}/**", ignored));
+        }
+        git_diff
+            .current_dir(root)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
 
-            let diff_summary = if let Ok(Ok(diff_out)) =
-                timeout(Duration::from_secs(5), git_diff.output()).await
-            {
+        let diff_summary =
+            if let Ok(Ok(diff_out)) = timeout(Duration::from_secs(5), git_diff.output()).await {
                 if diff_out.status.success() {
                     let s = String::from_utf8_lossy(&diff_out.stdout).trim().to_string();
                     if s.is_empty() { None } else { Some(s) }
@@ -1132,15 +1133,14 @@ pub async fn collect_changed_files(
                 None
             };
 
-            return (
-                ChangedFiles {
-                    created,
-                    modified,
-                    deleted,
-                },
-                diff_summary,
-            );
-        }
+        return (
+            ChangedFiles {
+                created,
+                modified,
+                deleted,
+            },
+            diff_summary,
+        );
     }
 
     // Fallback if not a git repository: snapshot-based scan.
@@ -1159,9 +1159,10 @@ pub async fn collect_changed_files(
 
     // Apply mtime window to avoid flagging old, unchanged files.
     filtered.created.retain(|path| {
-        snapshot.entries.get(path).map_or(false, |snap| {
-            now.saturating_sub(snap.mtime_secs) < RECENT_MODIFIED_SECS
-        })
+        snapshot
+            .entries
+            .get(path)
+            .is_some_and(|snap| now.saturating_sub(snap.mtime_secs) < RECENT_MODIFIED_SECS)
     });
 
     let summary = if filtered.is_empty() {
@@ -1216,8 +1217,11 @@ mod tests {
     use std::process::Command as StdCommand;
 
     fn temp_dir(label: &str) -> std::path::PathBuf {
-        let path =
-            std::env::temp_dir().join(format!("verification_{}_{}", label, uuid::Uuid::new_v4()));
+        let path = crate::test_support::scratch_root().join(format!(
+            "verification_{}_{}",
+            label,
+            uuid::Uuid::new_v4()
+        ));
         fs::create_dir_all(&path).unwrap();
         path
     }
@@ -1253,7 +1257,13 @@ mod tests {
         };
 
         assert!(
-            assess_completion(&criteria, Some(&reviewer), &[verification.clone()], true).passed()
+            assess_completion(
+                &criteria,
+                Some(&reviewer),
+                std::slice::from_ref(&verification),
+                true
+            )
+            .passed()
         );
         assert!(assess_completion(&criteria, Some(&reviewer), &[], false).passed());
 

@@ -1,0 +1,38 @@
+.pmap { display: flex; flex-direction: column; min-height: 0; flex: 1; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-chrome); overflow: hidden; }
+.pmap-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-subtle); background: var(--bg-panel); }
+.pmap-hint { margin-left: auto; }
+/* The details panel sits beside the map, or drops below it when the column is narrow. */
+.pmap-body { display: flex; flex-wrap: wrap; flex: 1; min-height: 420px; }
+.pmap-body > .graph-inspector { flex: 1 1 260px; width: auto; }
+.pmap-scroll { flex: 999 1 420px; min-width: 0; overflow: auto; padding: var(--space-4); }
+.pmap-svg { display: block; overflow: visible; }
+.pmap-col-label { fill: var(--text-tertiary); font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; }
+
+.pmap-edge { fill: none; stroke: var(--border-strong); opacity: 0.8; transition: stroke var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out); }
+.pmap-edge.on { stroke: var(--accent); opacity: 1; }
+.pmap-edge.off { opacity: 0.12; }
+
+.pmap-node { cursor: pointer; outline: none; transition: opacity var(--dur-base) var(--ease-out); animation: ax-fade-in var(--dur-slow) var(--ease-out) both; }
+.pmap-card { rx: 10; fill: var(--surface-2); stroke: var(--border-default); transition: stroke var(--dur-fast) var(--ease-out), fill var(--dur-fast) var(--ease-out); }
+/* Each column has its own shape cue on top of its icon and heading. */
+.col-conversations .pmap-card { rx: 20; }
+.col-areas .pmap-card { rx: 4; stroke-dasharray: 4 3; }
+.col-resources .pmap-card { rx: 4; }
+.pmap-node svg { color: var(--text-secondary); }
+.pmap-label { fill: var(--text-primary); font-size: 12.5px; font-weight: 600; }
+.pmap-sub { fill: var(--text-tertiary); font-size: 11px; }
+.pmap-node:hover .pmap-card { fill: var(--surface-3); stroke: var(--border-strong); }
+.pmap-node:focus-visible .pmap-card, .pmap-node.selected .pmap-card { stroke: var(--accent); stroke-width: 2; }
+.pmap-node.lit .pmap-card { stroke: var(--accent-border); }
+.pmap-node.dim { opacity: 0.3; }
+.tone-success svg { color: var(--success); }
+.tone-danger svg { color: var(--danger); }
+.tone-warning svg { color: var(--warning); }
+.tone-accent svg { color: var(--accent-text); }
+.tone-highlight svg { color: var(--highlight); }
+
+.pmap-link { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; text-align: left; cursor: pointer; }
+.pmap-link:hover { text-decoration: underline; }
+.pmap-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.pmap-loading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-6); color: var(--text-tertiary); font-size: var(--text-sm); }
+.pmap-links { list-style: none; padding: 0; display: grid; gap: var(--space-1); }

@@ -1,6 +1,7 @@
-use archify_lib::models::{ProjectRecord, TaskState};
+mod common;
+
+use crate::common::tempdir;
 use archify_lib::workspace::Workspace;
-use tempfile::tempdir;
 
 #[tokio::test]
 async fn p2_project_lifecycle() {
@@ -23,7 +24,7 @@ async fn p2_project_lifecycle() {
     assert_eq!(renamed.root, project.root);
     let archived = ws.archive_project(project.id.clone(), true).await.unwrap();
     assert!(archived.archived);
-    let unarchived = ws.unarchive_project(project.id.clone()).await.unwrap();
+    let unarchived = ws.archive_project(project.id.clone(), false).await.unwrap();
     assert!(!unarchived.archived);
     let got = ws.get_project(project.id.clone()).await.unwrap().unwrap();
     assert_eq!(got.name, "Beta");

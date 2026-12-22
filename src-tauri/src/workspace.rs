@@ -13,8 +13,8 @@ use crate::model_selection::{
 use crate::models::{
     AvailabilityCheck, CliAgentPreset, CreateSessionOptions, LocalModelPreset, ProjectRecord,
     ProjectSummary, PromptDelivery, ProviderConfig, ProviderConfigInput, ProviderProfile,
-    ProviderStatus, SessionKind, SessionMessage, SessionRecord, StartTaskOptions, TaskRecord,
-    TaskState, WorkspaceSettings, WorkspaceSnapshot,
+    ProviderStatus, SessionAttachment, SessionKind, SessionMessage, SessionRecord,
+    StartTaskOptions, TaskRecord, TaskState, WorkspaceSettings, WorkspaceSnapshot,
 };
 use crate::orchestrator::{
     self, Orchestrator, SharedOrchestrator, TaskCreationOptions, read_task_history,
@@ -301,8 +301,13 @@ mod persistence_tests {
 
     #[test]
     fn failed_atomic_replacement_restores_the_original_file() {
-        let dir = std::env::temp_dir().join(format!("workspace_atomic_replace_{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch");
+        let d = base.join(format!("workspace_atomic_replace_{}", Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&d);
+        let dir = d.canonicalize().unwrap_or(d);
         let path = dir.join("workspace.json");
         let tmp = path.with_extension("tmp");
         std::fs::write(&path, "last valid data").unwrap();
@@ -313,10 +318,7 @@ mod persistence_tests {
             if from == tmp && to == path {
                 replace_attempts += 1;
                 if replace_attempts <= 2 {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::Other,
-                        "injected replacement failure",
-                    ));
+                    return Err(std::io::Error::other("injected replacement failure"));
                 }
             }
             std::fs::rename(from, to)
@@ -330,8 +332,13 @@ mod persistence_tests {
 
     #[test]
     fn workspace_json_reads_backup_when_primary_is_missing_or_invalid() {
-        let dir = std::env::temp_dir().join(format!("workspace_backup_read_{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch");
+        let d = base.join(format!("workspace_backup_read_{}", Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&d);
+        let dir = d.canonicalize().unwrap_or(d);
         let path = dir.join("workspace.json");
         let backup = path.with_extension("bak");
         let expected = serde_json::json!({"revision": 7});
@@ -346,9 +353,13 @@ mod persistence_tests {
 
     #[test]
     fn task_history_diagnostics_report_bad_records_without_hiding_valid_ones() {
-        let dir =
-            std::env::temp_dir().join(format!("workspace_history_diagnostics_{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch");
+        let d = base.join(format!("workspace_history_diagnostics_{}", Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&d);
+        let dir = d.canonicalize().unwrap_or(d);
         let valid = serde_json::json!({
             "id": "valid",
             "user_task": "task",
@@ -377,10 +388,16 @@ mod persistence_tests {
 
     #[tokio::test]
     async fn automatic_restart_recovery_requires_a_saved_plan() {
-        let dir = std::env::temp_dir().join(format!(
+        let base = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch");
+        let d = base.join(format!(
             "workspace_recovery_without_plan_{}",
             Uuid::new_v4()
         ));
+        let _ = std::fs::create_dir_all(&d);
+        let dir = d.canonicalize().unwrap_or(d);
         let history_dir = dir.join("task_history");
         std::fs::create_dir_all(&history_dir).unwrap();
         std::fs::write(
@@ -429,7 +446,13 @@ mod persistence_tests {
 
     #[tokio::test]
     async fn automatic_restart_retry_restores_the_original_baseline_after_queueing() {
-        let dir = std::env::temp_dir().join(format!("workspace_retry_baseline_{}", Uuid::new_v4()));
+        let base = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch");
+        let d = base.join(format!("workspace_retry_baseline_{}", Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&d);
+        let dir = d.canonicalize().unwrap_or(d);
         let history_dir = dir.join("task_history");
         std::fs::create_dir_all(&history_dir).unwrap();
         std::fs::write(
@@ -497,7 +520,13 @@ mod persistence_tests {
 
     #[tokio::test]
     async fn automatic_restart_recovery_stops_at_the_configured_attempt_limit() {
-        let dir = std::env::temp_dir().join(format!("workspace_recovery_limit_{}", Uuid::new_v4()));
+        let base = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch");
+        let d = base.join(format!("workspace_recovery_limit_{}", Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&d);
+        let dir = d.canonicalize().unwrap_or(d);
         let history_dir = dir.join("task_history");
         std::fs::create_dir_all(&history_dir).unwrap();
         std::fs::write(
@@ -550,8 +579,13 @@ mod persistence_tests {
 
     #[test]
     fn interrupted_task_baseline_survives_history_reload() {
-        let dir =
-            std::env::temp_dir().join(format!("workspace_persisted_baseline_{}", Uuid::new_v4()));
+        let base = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch");
+        let d = base.join(format!("workspace_persisted_baseline_{}", Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&d);
+        let dir = d.canonicalize().unwrap_or(d);
         let history_dir = dir.join("task_history");
         let config_path = dir.join("provider_config.json");
         std::fs::create_dir_all(&history_dir).unwrap();
@@ -613,7 +647,13 @@ mod persistence_tests {
 
     #[tokio::test]
     async fn retry_task_preserves_task_model_id() {
-        let dir = std::env::temp_dir().join(format!("workspace_retry_model_{}", Uuid::new_v4()));
+        let base = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch");
+        let d = base.join(format!("workspace_retry_model_{}", Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&d);
+        let dir = d.canonicalize().unwrap_or(d);
         let history_dir = dir.join("task_history");
         std::fs::create_dir_all(&history_dir).unwrap();
 
@@ -686,7 +726,9 @@ mod persistence_tests {
         assert_ne!(retried.id, "completed-task");
         // Resume sets iteration to 1 before execution begins.
         assert_eq!(retried.iteration, 1);
-        assert_eq!(retried.recovery_attempts, 1);
+        // A manual retry is a fresh user-initiated run; it must not spend the
+        // crash-recovery budget of the original record.
+        assert_eq!(retried.recovery_attempts, 0);
 
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -719,6 +761,9 @@ pub struct WorkspaceCore {
     pub runtimes: HashMap<String, TaskRuntime>,
     /// Sessions with a handoff currently being created. Runtime-only.
     pub handoffs_in_progress: HashSet<String>,
+    /// Projects whose folder is being moved to the Recycle Bin. They accept
+    /// no new tasks until removal finishes or fails. Runtime-only.
+    pub removing_projects: HashSet<String>,
     /// Active CLI turn cancellation handles keyed by session id. Runtime-only.
     cli_turns: HashMap<String, CliTurnHandle>,
     /// Active prompt (HTTP streaming) turn cancellation handles keyed by session id. Runtime-only.
@@ -752,6 +797,10 @@ pub struct WorkspaceCore {
     pub activity_dedup: HashSet<String>,
     /// Last monitoring sequence processed into notifications/activity.
     pub last_monitoring_sequence: u64,
+    /// Serializes every path that moves a task into execution (approval,
+    /// retry, scheduler resume) so two tasks of one project cannot both pass
+    /// the "project is free" check. Runtime-only.
+    pub execution_gate: Arc<Mutex<()>>,
 }
 
 impl WorkspaceCore {
@@ -823,10 +872,10 @@ impl WorkspaceCore {
         let mut active: Vec<String> = Vec::new();
         for runtime in self.runtimes.values() {
             if let Ok(guard) = runtime.orchestrator.try_lock() {
-                if let Some(ref task) = guard.current_task {
-                    if !task.state.is_terminal() {
-                        active.push(task.id.clone());
-                    }
+                if let Some(ref task) = guard.current_task
+                    && !task.state.is_terminal()
+                {
+                    active.push(task.id.clone());
                 }
             } else {
                 // Locked runtimes are actively updating, therefore active.
@@ -837,12 +886,11 @@ impl WorkspaceCore {
 
         let mut queued: Vec<TaskRecord> = Vec::new();
         for runtime in self.runtimes.values() {
-            if let Ok(guard) = runtime.orchestrator.try_lock() {
-                if let Some(ref task) = guard.current_task {
-                    if task.state == TaskState::Queued {
-                        queued.push(task.clone());
-                    }
-                }
+            if let Ok(guard) = runtime.orchestrator.try_lock()
+                && let Some(ref task) = guard.current_task
+                && task.state == TaskState::Queued
+            {
+                queued.push(task.clone());
             }
         }
         queued.sort_by(|a, b| {
@@ -879,18 +927,17 @@ impl WorkspaceCore {
         project_id: Option<&str>,
         profile_id: Option<&str>,
     ) -> Option<&ProviderProfile> {
-        if let Some(id) = profile_id {
-            if let Some(profile) = self.profile(id) {
-                return Some(profile);
-            }
+        if let Some(id) = profile_id
+            && let Some(profile) = self.profile(id)
+        {
+            return Some(profile);
         }
         if let Some(project_id) = project_id {
-            if let Some(project) = self.project(project_id) {
-                if let Some(ref id) = project.provider_profile_id {
-                    if let Some(profile) = self.profile(id) {
-                        return Some(profile);
-                    }
-                }
+            if let Some(project) = self.project(project_id)
+                && let Some(ref id) = project.provider_profile_id
+                && let Some(profile) = self.profile(id)
+            {
+                return Some(profile);
             }
             if let Some(profile) = self.provider_profiles.iter().find(|profile| {
                 profile.project_id.as_deref() == Some(project_id) && profile.is_default
@@ -1011,10 +1058,9 @@ impl Workspace {
         let result = project_id.clone();
         core.save();
         core.emit_workspace();
-        Ok(core
-            .project(&result)
+        core.project(&result)
             .cloned()
-            .ok_or_else(|| "Project not found".to_string())?)
+            .ok_or_else(|| "Project not found".to_string())
     }
 
     pub fn new(app_handle: Option<AppHandle>) -> Self {
@@ -1052,10 +1098,10 @@ impl Workspace {
         // orchestrator, so CLI-reported executions contribute to the same
         // persistent statistics as provider calls.
         let mut loaded_usage = TokenUsageTracker::new(base_dir.join("token_usage.json"));
-        if let Err(e) = loaded_usage.load() {
-            if let Some(handle) = app_handle.as_ref() {
-                let _ = handle.emit("orchestration_log", format!("token_usage: {}", e));
-            }
+        if let Err(e) = loaded_usage.load()
+            && let Some(handle) = app_handle.as_ref()
+        {
+            let _ = handle.emit("orchestration_log", format!("token_usage: {}", e));
         }
         let token_usage_tracker = Arc::new(StdMutex::new(loaded_usage));
 
@@ -1250,6 +1296,7 @@ impl Workspace {
             sessions,
             runtimes,
             handoffs_in_progress: HashSet::new(),
+            removing_projects: HashSet::new(),
             cli_turns: HashMap::new(),
             prompt_turns: HashMap::new(),
             history_dir,
@@ -1270,6 +1317,7 @@ impl Workspace {
             activity: loaded_activity,
             activity_dedup,
             last_monitoring_sequence: 0,
+            execution_gate: Arc::new(Mutex::new(())),
         };
 
         if !core.workspace_path.exists() {
@@ -1362,11 +1410,13 @@ impl Workspace {
         description: Option<String>,
         tags: Option<Vec<String>>,
     ) -> Result<ProjectRecord, String> {
+        let tags = tags.map(sanitize_project_tags).transpose()?;
         let mut core = self.core.lock().await;
-        if let Some(ref id) = provider_profile_id {
-            if !id.is_empty() && core.profile(id).is_none() {
-                return Err("Provider profile not found".to_string());
-            }
+        if let Some(ref id) = provider_profile_id
+            && !id.is_empty()
+            && core.profile(id).is_none()
+        {
+            return Err("Provider profile not found".to_string());
         }
         let project = core
             .projects
@@ -1406,10 +1456,22 @@ impl Workspace {
         Ok(updated)
     }
 
-    pub async fn remove_project(&self, project_id: String) -> Result<(), String> {
+    /// Unregisters a project. With `delete_files = Some(true)` the project
+    /// folder is first moved to the Recycle Bin (never deleted permanently);
+    /// if that fails the registration is left untouched. The workspace lock is
+    /// not held during the move; the project is marked as being removed so no
+    /// task can start in it meanwhile.
+    pub async fn remove_project(
+        &self,
+        project_id: String,
+        delete_files: Option<bool>,
+    ) -> Result<(), String> {
         let mut core = self.core.lock().await;
-        if core.project(&project_id).is_none() {
+        let Some(root) = core.project(&project_id).map(|p| p.root.clone()) else {
             return Err("Project not found".to_string());
+        };
+        if core.removing_projects.contains(&project_id) {
+            return Err("This project is being removed.".to_string());
         }
         let has_active = core.runtimes.values().any(|runtime| {
             if runtime.project_id.as_deref() != Some(project_id.as_str()) {
@@ -1429,6 +1491,8 @@ impl Workspace {
                 "Cancel or complete this project's tasks before removing the project.".to_string(),
             );
         }
+        // Everything that can fail without side effects runs before the
+        // folder is moved.
         let profile_ids: Vec<String> = core
             .provider_profiles
             .iter()
@@ -1444,6 +1508,28 @@ impl Workspace {
                     .map_err(credential_store_error)
             })
             .collect::<Result<_, _>>()?;
+        if delete_files == Some(true) {
+            let data_dir = core
+                .workspace_path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            let target =
+                check_safe_to_trash(Path::new(&root), user_home_dir().as_deref(), &data_dir)?;
+            // The marker keeps new tasks out of the project while the folder
+            // moves; the lock is released so other commands keep working.
+            core.removing_projects.insert(project_id.clone());
+            drop(core);
+            let moved = tokio::task::spawn_blocking(move || {
+                crate::recycle_bin::move_to_recycle_bin(&target)
+            })
+            .await
+            .map_err(|e| format!("Moving project files failed: {e}"))
+            .and_then(|result| result);
+            core = self.core.lock().await;
+            core.removing_projects.remove(&project_id);
+            moved?;
+        }
         let mut deleted_credentials: Vec<(String, String)> = Vec::new();
         for (profile_id, secret) in &saved_credentials {
             if let Err(error) = core.credential_store.delete(profile_id) {
@@ -1507,22 +1593,6 @@ impl Workspace {
         self.add_project(root, name).await
     }
 
-    pub async fn register_project(
-        &self,
-        root: String,
-        name: Option<String>,
-    ) -> Result<ProjectRecord, String> {
-        self.add_project(root, name).await
-    }
-
-    pub async fn new_project(
-        &self,
-        root: String,
-        name: Option<String>,
-    ) -> Result<ProjectRecord, String> {
-        self.create_project(root, name).await
-    }
-
     pub async fn get_project(&self, project_id: String) -> Result<Option<ProjectRecord>, String> {
         let core = self.core.lock().await;
         Ok(core.project(&project_id).cloned())
@@ -1533,36 +1603,9 @@ impl Workspace {
         core.project(&project_id).cloned()
     }
 
-    pub async fn find_project(&self, project_id: String) -> Option<ProjectRecord> {
-        self.project(project_id).await
-    }
-
     pub async fn list_projects(&self) -> Result<Vec<ProjectRecord>, String> {
         let core = self.core.lock().await;
         Ok(core.projects.clone())
-    }
-
-    pub async fn list_all_projects(&self) -> Vec<ProjectRecord> {
-        let core = self.core.lock().await;
-        core.projects.clone()
-    }
-
-    pub async fn list_active_projects(&self) -> Vec<ProjectRecord> {
-        let core = self.core.lock().await;
-        core.projects
-            .iter()
-            .filter(|p| !p.archived)
-            .cloned()
-            .collect()
-    }
-
-    pub async fn list_archived_projects(&self) -> Vec<ProjectRecord> {
-        let core = self.core.lock().await;
-        core.projects
-            .iter()
-            .filter(|p| p.archived)
-            .cloned()
-            .collect()
     }
 
     pub async fn search_projects(&self, query: String) -> Vec<ProjectRecord> {
@@ -1580,10 +1623,6 @@ impl Workspace {
             .collect()
     }
 
-    pub async fn filter_projects(&self, query: String) -> Vec<ProjectRecord> {
-        self.search_projects(query).await
-    }
-
     /// Archive or unarchive a project registration. Archived projects are kept
     /// for history but cannot receive new tasks.
     pub async fn archive_project(
@@ -1592,10 +1631,6 @@ impl Workspace {
         archived: bool,
     ) -> Result<ProjectRecord, String> {
         self.set_project_archived(project_id, archived).await
-    }
-
-    pub async fn unarchive_project(&self, project_id: String) -> Result<ProjectRecord, String> {
-        self.set_project_archived(project_id, false).await
     }
 
     pub async fn set_project_archived(
@@ -1693,30 +1728,6 @@ impl Workspace {
         Ok(updated)
     }
 
-    pub async fn change_project_root(
-        &self,
-        project_id: String,
-        new_root: String,
-    ) -> Result<ProjectRecord, String> {
-        self.update_project_root(project_id, new_root).await
-    }
-
-    pub async fn move_project(
-        &self,
-        project_id: String,
-        new_root: String,
-    ) -> Result<ProjectRecord, String> {
-        self.update_project_root(project_id, new_root).await
-    }
-
-    pub async fn set_project_root(
-        &self,
-        project_id: String,
-        new_root: String,
-    ) -> Result<ProjectRecord, String> {
-        self.update_project_root(project_id, new_root).await
-    }
-
     /// Update project display name only; never moves the directory.
     pub async fn rename_project(
         &self,
@@ -1725,23 +1736,6 @@ impl Workspace {
     ) -> Result<ProjectRecord, String> {
         self.update_project(project_id, Some(name), None, None, None, None)
             .await
-    }
-
-    pub async fn update_project_metadata(
-        &self,
-        project_id: String,
-        name: Option<String>,
-        pinned: Option<bool>,
-        provider_profile_id: Option<String>,
-    ) -> Result<ProjectRecord, String> {
-        self.update_project(project_id, name, provider_profile_id, pinned, None, None)
-            .await
-    }
-
-    /// Validation helpers.
-    pub async fn project_exists(&self, project_id: &str) -> bool {
-        let core = self.core.lock().await;
-        core.project(project_id).is_some()
     }
 
     pub async fn validate_project(&self, project_id: &str) -> Result<(), String> {
@@ -1765,13 +1759,6 @@ impl Workspace {
         Ok(())
     }
 
-    pub async fn is_project_archived(&self, project_id: &str) -> bool {
-        let core = self.core.lock().await;
-        core.project(project_id)
-            .map(|p| p.archived)
-            .unwrap_or(false)
-    }
-
     pub async fn project_health(&self, project_id: &str) -> String {
         let core = self.core.lock().await;
         match core.project(project_id) {
@@ -1786,10 +1773,6 @@ impl Workspace {
                 }
             }
         }
-    }
-
-    pub async fn project_status(&self, project_id: &str) -> String {
-        self.project_health(project_id).await
     }
 
     /// Ownership validation for cross-project references.
@@ -1851,45 +1834,6 @@ impl Workspace {
         self.validate_task_project(task_id, project_id).await
     }
 
-    pub async fn ensure_task_belongs_to_project(
-        &self,
-        task_id: &str,
-        project_id: &str,
-    ) -> Result<(), String> {
-        self.validate_task_project(task_id, project_id).await
-    }
-
-    pub async fn task_project_id(&self, task_id: &str) -> Option<String> {
-        let core = self.core.lock().await;
-        let task = if let Some(runtime) = core.runtimes.get(task_id) {
-            runtime
-                .orchestrator
-                .try_lock()
-                .ok()
-                .and_then(|g| g.current_task.clone())
-        } else {
-            None
-        };
-        let task = task.or_else(|| read_task_history(&core.history_dir).get(task_id).cloned());
-        task.and_then(|t| t.project_id)
-    }
-
-    /// Prevent archived projects from receiving tasks: enforced in start_task.
-    /// This helper checks.
-    pub async fn ensure_project_accepts_tasks(&self, project_id: &str) -> Result<(), String> {
-        let core = self.core.lock().await;
-        let project = core
-            .project(project_id)
-            .ok_or_else(|| "Project not found".to_string())?;
-        if project.archived {
-            return Err("Archived projects cannot receive new tasks.".to_string());
-        }
-        if !Path::new(&project.root).exists() {
-            return Err("Project directory is unavailable.".to_string());
-        }
-        Ok(())
-    }
-
     // Same-project concurrency policy helpers.
     pub async fn active_task_count_for_project(&self, project_id: &str) -> usize {
         let core = self.core.lock().await;
@@ -1919,32 +1863,8 @@ impl Workspace {
         Ok(())
     }
 
-    pub async fn project_concurrency_status(&self, project_id: &str) -> String {
-        if self.active_task_count_for_project(project_id).await > 0 {
-            "busy".to_string()
-        } else {
-            "idle".to_string()
-        }
-    }
-
-    pub async fn check_same_project_conflict(&self, project_id: &str) -> Result<(), String> {
-        self.can_start_task_in_project(project_id).await
-    }
-
-    pub async fn same_project_conflict(&self, project_id: &str) -> Result<(), String> {
-        self.can_start_task_in_project(project_id).await
-    }
-
     // Dashboard / summary.
-    pub async fn project_summary(&self, project_id: String) -> Result<ProjectSummary, String> {
-        self.get_project_summary(project_id).await
-    }
-
     pub async fn get_project_summary(&self, project_id: String) -> Result<ProjectSummary, String> {
-        self.get_project_dashboard(project_id).await
-    }
-
-    pub async fn project_dashboard(&self, project_id: String) -> Result<ProjectSummary, String> {
         self.get_project_dashboard(project_id).await
     }
 
@@ -2071,18 +1991,6 @@ impl Workspace {
         })
     }
 
-    pub async fn get_project_health(&self, project_id: String) -> String {
-        self.project_health(&project_id).await
-    }
-
-    pub async fn list_project_tasks(&self, project_id: String) -> Result<Vec<TaskRecord>, String> {
-        self.list_tasks(Some(project_id)).await
-    }
-
-    pub async fn tasks_for_project(&self, project_id: String) -> Result<Vec<TaskRecord>, String> {
-        self.list_tasks(Some(project_id)).await
-    }
-
     // -----------------------------------------------------------------------
     // Provider profiles
     // -----------------------------------------------------------------------
@@ -2101,10 +2009,10 @@ impl Workspace {
         let mut config = normalize_profile_config(&ProviderConfig::default(), input)?;
 
         let mut core = self.core.lock().await;
-        if let Some(ref project_id) = project_id {
-            if core.project(project_id).is_none() {
-                return Err("Project not found".to_string());
-            }
+        if let Some(ref project_id) = project_id
+            && core.project(project_id).is_none()
+        {
+            return Err("Project not found".to_string());
         }
         let profile_id = Uuid::new_v4().to_string();
         if let Some(secret) = config.api_key.take() {
@@ -2242,10 +2150,10 @@ impl Workspace {
                 .is_some_and(|id| profile_ids.contains(id));
             if belongs_to_removed_profile {
                 orchestrator.config.api_key = None;
-                if let Some(task) = orchestrator.current_task.as_mut() {
-                    if let Some(snapshot) = task.execution_config.as_mut() {
-                        snapshot.api_key = None;
-                    }
+                if let Some(task) = orchestrator.current_task.as_mut()
+                    && let Some(snapshot) = task.execution_config.as_mut()
+                {
+                    snapshot.api_key = None;
                 }
             }
             for task in orchestrator.task_history.values_mut() {
@@ -2253,10 +2161,9 @@ impl Workspace {
                     .provider_profile_id
                     .as_ref()
                     .is_some_and(|id| profile_ids.contains(id))
+                    && let Some(snapshot) = task.execution_config.as_mut()
                 {
-                    if let Some(snapshot) = task.execution_config.as_mut() {
-                        snapshot.api_key = None;
-                    }
+                    snapshot.api_key = None;
                 }
             }
         }
@@ -2382,10 +2289,10 @@ impl Workspace {
             .await?;
         let mut guard = orchestrator.lock().await;
         guard.config.api_key = key.clone();
-        if let Some(task) = guard.current_task.as_mut() {
-            if let Some(snapshot) = task.execution_config.as_mut() {
-                snapshot.api_key = key;
-            }
+        if let Some(task) = guard.current_task.as_mut()
+            && let Some(snapshot) = task.execution_config.as_mut()
+        {
+            snapshot.api_key = key;
         }
         Ok(())
     }
@@ -2469,6 +2376,9 @@ impl Workspace {
             if let Some(project) = project {
                 if project.archived {
                     return Err("Archived projects cannot receive new tasks.".to_string());
+                }
+                if core.removing_projects.contains(&project.id) {
+                    return Err("This project is being removed.".to_string());
                 }
                 if !std::path::Path::new(&project.root).exists() {
                     return Err("Project directory is unavailable.".to_string());
@@ -2573,35 +2483,35 @@ impl Workspace {
                     _ => skill_context,
                 });
             }
-            if !applied.refs.is_empty() {
-                if let Some(h) = app_handle.as_ref() {
-                    let names: Vec<_> = applied
-                        .refs
-                        .iter()
-                        .map(|r| format!("{} ({})", r.name, r.id))
-                        .collect();
-                    let _ = h.emit(
-                        "app_log",
-                        format!(
-                            "Skills applied to planning ({} skills): {}",
-                            names.len(),
-                            names.join(", ")
-                        ),
-                    );
-                }
+            if !applied.refs.is_empty()
+                && let Some(h) = app_handle.as_ref()
+            {
+                let names: Vec<_> = applied
+                    .refs
+                    .iter()
+                    .map(|r| format!("{} ({})", r.name, r.id))
+                    .collect();
+                let _ = h.emit(
+                    "app_log",
+                    format!(
+                        "Skills applied to planning ({} skills): {}",
+                        names.len(),
+                        names.join(", ")
+                    ),
+                );
             }
             for w in &applied.warnings {
                 if let Some(h) = app_handle.as_ref() {
                     let _ = h.emit("app_log", format!("Skill warning: {}", w));
                 }
             }
-            if applied.truncated {
-                if let Some(h) = app_handle.as_ref() {
-                    let _ = h.emit(
-                        "app_log",
-                        "Warning: Selected skills truncated to fit prompt budget.",
-                    );
-                }
+            if applied.truncated
+                && let Some(h) = app_handle.as_ref()
+            {
+                let _ = h.emit(
+                    "app_log",
+                    "Warning: Selected skills truncated to fit prompt budget.",
+                );
             }
         }
         if !instruction_block.refs.is_empty() {
@@ -2807,14 +2717,12 @@ impl Workspace {
     async fn active_task_for_session(&self, session_id: &str) -> Option<String> {
         let core = self.core.lock().await;
         for runtime in core.runtimes.values() {
-            if let Ok(guard) = runtime.orchestrator.try_lock() {
-                if let Some(task) = guard.current_task.as_ref() {
-                    if task.source_session_id.as_deref() == Some(session_id)
-                        && !task.state.is_terminal()
-                    {
-                        return Some(task.id.clone());
-                    }
-                }
+            if let Ok(guard) = runtime.orchestrator.try_lock()
+                && let Some(task) = guard.current_task.as_ref()
+                && task.source_session_id.as_deref() == Some(session_id)
+                && !task.state.is_terminal()
+            {
+                return Some(task.id.clone());
             }
         }
         read_task_history(&core.history_dir)
@@ -2830,17 +2738,16 @@ impl Workspace {
         let core = self.core.lock().await;
         let mut best: Option<TaskRecord> = None;
         for runtime in core.runtimes.values() {
-            if let Ok(guard) = runtime.orchestrator.try_lock() {
-                if let Some(ref task) = guard.current_task {
-                    if !task.state.is_terminal() {
-                        let is_newer = best
-                            .as_ref()
-                            .map(|prev| task.updated_at > prev.updated_at)
-                            .unwrap_or(true);
-                        if is_newer {
-                            best = Some(task.clone());
-                        }
-                    }
+            if let Ok(guard) = runtime.orchestrator.try_lock()
+                && let Some(ref task) = guard.current_task
+                && !task.state.is_terminal()
+            {
+                let is_newer = best
+                    .as_ref()
+                    .map(|prev| task.updated_at > prev.updated_at)
+                    .unwrap_or(true);
+                if is_newer {
+                    best = Some(task.clone());
                 }
             }
         }
@@ -2918,39 +2825,36 @@ impl Workspace {
         filter: crate::models::NotificationFilter,
     ) -> Result<Vec<crate::models::NotificationRecord>, String> {
         let core = self.core.lock().await;
-        if let Some(pid) = &filter.project_id {
-            if !core.projects.iter().any(|p| &p.id == pid) {
-                return Err("Project not found".to_string());
-            }
+        if let Some(pid) = &filter.project_id
+            && !core.projects.iter().any(|p| &p.id == pid)
+        {
+            return Err("Project not found".to_string());
         }
         let mut out: Vec<_> = core
             .notifications
             .iter()
             .filter(|n| {
-                if let Some(pid) = &filter.project_id {
-                    if n.project_id.as_ref() != Some(pid) {
-                        return false;
-                    }
-                }
-                if let Some(tid) = &filter.task_id {
-                    if n.task_id.as_ref() != Some(tid) {
-                        return false;
-                    }
-                }
-                if let Some(cat) = &filter.category {
-                    if &n.category != cat {
-                        return false;
-                    }
-                }
-                if let Some(sev) = &filter.severity {
-                    if &n.severity != sev {
-                        return false;
-                    }
-                }
-                if filter.unread_only && n.read {
+                if let Some(pid) = &filter.project_id
+                    && n.project_id.as_ref() != Some(pid)
+                {
                     return false;
                 }
-                true
+                if let Some(tid) = &filter.task_id
+                    && n.task_id.as_ref() != Some(tid)
+                {
+                    return false;
+                }
+                if let Some(cat) = &filter.category
+                    && &n.category != cat
+                {
+                    return false;
+                }
+                if let Some(sev) = &filter.severity
+                    && &n.severity != sev
+                {
+                    return false;
+                }
+                !(filter.unread_only && n.read)
             })
             .cloned()
             .collect();
@@ -2973,10 +2877,10 @@ impl Workspace {
         project_id: Option<String>,
     ) -> Result<usize, String> {
         let core = self.core.lock().await;
-        if let Some(pid) = &project_id {
-            if !core.projects.iter().any(|p| &p.id == pid) {
-                return Err("Project not found".to_string());
-            }
+        if let Some(pid) = &project_id
+            && !core.projects.iter().any(|p| &p.id == pid)
+        {
+            return Err("Project not found".to_string());
         }
         Ok(core
             .notifications
@@ -3000,10 +2904,10 @@ impl Workspace {
         project_id: Option<String>,
     ) -> Result<usize, String> {
         let mut core = self.core.lock().await;
-        if let Some(pid) = &project_id {
-            if !core.projects.iter().any(|p| &p.id == pid) {
-                return Err("Project not found".to_string());
-            }
+        if let Some(pid) = &project_id
+            && !core.projects.iter().any(|p| &p.id == pid)
+        {
+            return Err("Project not found".to_string());
         }
         let mut count = 0usize;
         for n in core.notifications.iter_mut() {
@@ -3036,10 +2940,10 @@ impl Workspace {
 
     pub async fn clear_notifications(&self, project_id: Option<String>) -> Result<usize, String> {
         let mut core = self.core.lock().await;
-        if let Some(pid) = &project_id {
-            if !core.projects.iter().any(|p| &p.id == pid) {
-                return Err("Project not found".to_string());
-            }
+        if let Some(pid) = &project_id
+            && !core.projects.iter().any(|p| &p.id == pid)
+        {
+            return Err("Project not found".to_string());
         }
         let before = core.notifications.len();
         core.notifications.retain(|n| {
@@ -3105,44 +3009,44 @@ impl Workspace {
         filter: crate::models::ActivityFilter,
     ) -> Result<Vec<crate::models::ActivityRecord>, String> {
         let core = self.core.lock().await;
-        if let Some(pid) = &filter.project_id {
-            if !core.projects.iter().any(|p| &p.id == pid) {
-                return Err("Project not found".to_string());
-            }
+        if let Some(pid) = &filter.project_id
+            && !core.projects.iter().any(|p| &p.id == pid)
+        {
+            return Err("Project not found".to_string());
         }
         let mut out: Vec<_> = core
             .activity
             .iter()
             .filter(|a| {
-                if let Some(pid) = &filter.project_id {
-                    if a.project_id.as_ref() != Some(pid) {
-                        return false;
-                    }
+                if let Some(pid) = &filter.project_id
+                    && a.project_id.as_ref() != Some(pid)
+                {
+                    return false;
                 }
-                if let Some(tid) = &filter.task_id {
-                    if a.task_id.as_ref() != Some(tid) {
-                        return false;
-                    }
+                if let Some(tid) = &filter.task_id
+                    && a.task_id.as_ref() != Some(tid)
+                {
+                    return false;
                 }
-                if let Some(et) = &filter.event_type {
-                    if &a.event_type != et {
-                        return false;
-                    }
+                if let Some(et) = &filter.event_type
+                    && &a.event_type != et
+                {
+                    return false;
                 }
-                if let Some(outcome) = &filter.outcome {
-                    if &a.outcome != outcome {
-                        return false;
-                    }
+                if let Some(outcome) = &filter.outcome
+                    && &a.outcome != outcome
+                {
+                    return false;
                 }
-                if let Some(since) = &filter.since {
-                    if a.timestamp < *since {
-                        return false;
-                    }
+                if let Some(since) = &filter.since
+                    && a.timestamp < *since
+                {
+                    return false;
                 }
-                if let Some(until) = &filter.until {
-                    if a.timestamp > *until {
-                        return false;
-                    }
+                if let Some(until) = &filter.until
+                    && a.timestamp > *until
+                {
+                    return false;
                 }
                 if let Some(q) = &filter.search {
                     let ql = q.to_lowercase();
@@ -3219,11 +3123,7 @@ impl Workspace {
                 }
             }
         }
-        let retries = if task.iteration > 1 {
-            task.iteration - 1
-        } else {
-            0
-        };
+        let retries = task.iteration.saturating_sub(1);
         let files_changed = task.task_level_changes.clone().unwrap_or_else(|| {
             let mut agg = crate::models::ChangedFiles::default();
             for it in &task.iterations {
@@ -3248,10 +3148,10 @@ impl Workspace {
             .into_iter()
             .collect();
         let mut remaining_issues = Vec::new();
-        if let Some(last) = task.iterations.last() {
-            if let Some(r) = &last.reviewer_response {
-                remaining_issues.extend(r.unresolved_issues.clone());
-            }
+        if let Some(last) = task.iterations.last()
+            && let Some(r) = &last.reviewer_response
+        {
+            remaining_issues.extend(r.unresolved_issues.clone());
         }
         if let Some(err) = &task.error {
             remaining_issues.push(err.clone());
@@ -3311,6 +3211,24 @@ impl Workspace {
             token_total,
             known_facts,
             unavailable,
+            error: task.error.clone(),
+            executor_summaries: task
+                .iterations
+                .iter()
+                .map(|it| {
+                    it.executor_result
+                        .as_ref()
+                        .map(|result| {
+                            crate::report_markdown::tail_chars(
+                                &result.stdout,
+                                crate::report_markdown::OUTPUT_EXCERPT_CHARS,
+                            )
+                            .0
+                            .to_string()
+                        })
+                        .unwrap_or_default()
+                })
+                .collect(),
         };
         Ok(report)
     }
@@ -3427,6 +3345,11 @@ impl Workspace {
         if events.is_empty() {
             return;
         }
+        // Read task history once per batch; re-reading it per event was O(events x files).
+        let history = {
+            let core = self.core.lock().await;
+            read_task_history(&core.history_dir)
+        };
         for ev in events {
             // Update last processed seq.
             {
@@ -3438,11 +3361,7 @@ impl Workspace {
             // Determine task id
             let task_id = ev.task_id.clone();
             // Look up project/task
-            let project_id = {
-                let core = self.core.lock().await;
-                let task = read_task_history(&core.history_dir).get(&task_id).cloned();
-                task.as_ref().and_then(|t| t.project_id.clone())
-            };
+            let project_id = history.get(&task_id).and_then(|t| t.project_id.clone());
             // Parse payload
             let payload = ev.payload.clone();
             // Try ExecutionEvent mapping by key
@@ -3845,13 +3764,13 @@ impl Workspace {
                 let prev = core.last_task_states.get(id).cloned();
                 if prev.as_ref() != Some(&task.state) {
                     changed.push((task.clone(), prev));
-                    core.last_task_states.insert(id.clone(), task.state.clone());
+                    core.last_task_states.insert(id.clone(), task.state);
                 }
             }
         }
         for (task, _prev) in changed {
             let project_id = task.project_id.clone();
-            let state = task.state.clone();
+            let state = task.state;
             let (event_type, outcome, notify, category, severity, title): (
                 &str,
                 &str,
@@ -3997,10 +3916,60 @@ impl Workspace {
         }
     }
 
+    /// True when another task of `project_id` is executing (planning does not
+    /// count: it never touches project files). Callers hold `execution_gate`.
+    async fn project_has_executing_task(&self, project_id: &str, except_task_id: &str) -> bool {
+        let others: Vec<SharedOrchestrator> = {
+            let core = self.core.lock().await;
+            core.runtimes
+                .iter()
+                .filter(|(id, runtime)| {
+                    id.as_str() != except_task_id
+                        && runtime.project_id.as_deref() == Some(project_id)
+                })
+                .map(|(_, runtime)| runtime.orchestrator.clone())
+                .collect()
+        };
+        for orchestrator in others {
+            let guard = orchestrator.lock().await;
+            if let Some(task) = guard.current_task.as_ref()
+                && task.id != except_task_id
+                && task.state.occupies_execution_slot()
+                && task.state != TaskState::Planning
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    async fn execution_gate(&self) -> Arc<Mutex<()>> {
+        self.core.lock().await.execution_gate.clone()
+    }
+
     pub async fn approve_task(&self, task_id: String) -> Result<TaskRecord, String> {
         let orchestrator = self.runtime_orchestrator(&task_id).await?;
         self.hydrate_task_credential(&orchestrator).await?;
-        let record = orchestrator::approve_plan(orchestrator, task_id).await?;
+        let record = {
+            let gate = self.execution_gate().await;
+            let _gate = gate.lock().await;
+            let project_id = self
+                .core
+                .lock()
+                .await
+                .runtimes
+                .get(&task_id)
+                .and_then(|runtime| runtime.project_id.clone());
+            if let Some(project_id) = project_id
+                && self.project_has_executing_task(&project_id, &task_id).await
+            {
+                return Err(
+                    "Another task is already running in this project. Approve this plan after it finishes."
+                        .to_string(),
+                );
+            }
+            orchestrator::approve_plan(orchestrator, task_id).await?
+        };
         self.emit_workspace().await;
         let _ = self.record_task_result_in_session(&record).await;
         Ok(record)
@@ -4063,7 +4032,7 @@ impl Workspace {
             task.user_task, state_summary, iteration_count, changed_files
         );
         let _ = self
-            .send_session_message(session_id.to_string(), content)
+            .send_session_message(session_id.to_string(), content, None)
             .await;
         // Mark as reported.
         {
@@ -4073,8 +4042,9 @@ impl Workspace {
     }
 
     /// Explicit retry. Reuses the saved plan when one exists and starts
-    /// execution immediately; otherwise the task re-enters the queue to plan
-    /// again from scratch.
+    /// execution immediately if no other task of the project is executing
+    /// (otherwise it waits in the queue); without a plan the task re-enters
+    /// the queue to plan again from scratch.
     pub async fn retry_task(&self, task_id: String) -> Result<TaskRecord, String> {
         let record = self
             .task_status(&task_id)
@@ -4086,6 +4056,11 @@ impl Workspace {
 
         let (config, profile_id) = {
             let core = self.core.lock().await;
+            if let Some(project_id) = record.project_id.as_ref()
+                && core.removing_projects.contains(project_id)
+            {
+                return Err("This project is being removed.".to_string());
+            }
             let profile_id = core.profile_id_for(
                 record.project_id.as_deref(),
                 record.provider_profile_id.as_deref(),
@@ -4098,12 +4073,22 @@ impl Workspace {
         };
 
         let has_plan = record.plan.is_some() && record.task_graph.is_some();
+        // Held until execution starts so no other task of this project can
+        // start in between. A busy project leaves the retry queued; the
+        // scheduler resumes its saved plan once the project is free.
+        let gate = self.execution_gate().await;
+        let _gate = gate.lock().await;
+        let run_now = has_plan
+            && match record.project_id.as_deref() {
+                Some(project_id) => !self.project_has_executing_task(project_id, "").await,
+                None => true,
+            };
         let now = chrono::Utc::now().to_rfc3339();
         let new_record = TaskRecord {
             id: Uuid::new_v4().to_string(),
             user_task: record.user_task.clone(),
             project_root: record.project_root.clone(),
-            state: if has_plan {
+            state: if run_now {
                 TaskState::AwaitingApproval
             } else {
                 TaskState::Queued
@@ -4124,7 +4109,8 @@ impl Workspace {
             agent_name: record.agent_name.clone(),
             priority: record.priority,
             queued_at: Some(now),
-            recovery_attempts: record.recovery_attempts.saturating_add(1),
+            // Manual retry starts a fresh crash-recovery budget.
+            recovery_attempts: 0,
             task_level_changes: None,
             task_baseline: None,
             execution_config: record.execution_config.clone(),
@@ -4151,7 +4137,7 @@ impl Workspace {
             writer.save_task_to_disk(&new_record);
         }
 
-        if has_plan {
+        if run_now {
             self.hydrate_task_credential(&orchestrator).await?;
             let record =
                 orchestrator::resume_execution(orchestrator, new_record.id.clone()).await?;
@@ -4260,7 +4246,13 @@ impl Workspace {
                             }
                         }
                     }
-                    Err(_) => active += 1,
+                    Err(_) => {
+                        // Busy runtime: assume it is active, project included.
+                        active += 1;
+                        if let Some(pid) = runtime.project_id.clone() {
+                            active_projects.insert(pid);
+                        }
+                    }
                 }
             }
             (
@@ -4290,16 +4282,21 @@ impl Workspace {
 
         candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
 
+        let gate = self.execution_gate().await;
+        let _gate = gate.lock().await;
         for (_, _, task_id, orchestrator, has_plan, project_id) in candidates.drain(..) {
             if active >= max_slots {
                 break;
             }
             // Same-project serialization: do not start a second task in a
-            // project that already has an active executing task.
-            if let Some(pid) = project_id.as_ref() {
-                if active_projects.contains(pid) {
-                    continue;
-                }
+            // project that already has an active executing task. Saved plans
+            // re-check under the gate: an approval may have started since
+            // the snapshot above.
+            if let Some(pid) = project_id.as_ref()
+                && (active_projects.contains(pid)
+                    || (has_plan && self.project_has_executing_task(pid, &task_id).await))
+            {
+                continue;
             }
             if let Err(error) = self.hydrate_task_credential(&orchestrator).await {
                 let core = self.core.lock().await;
@@ -4432,6 +4429,7 @@ impl Workspace {
             busy: false,
             error: None,
             archived: false,
+            category: None,
         };
 
         let mut core = core;
@@ -4589,7 +4587,17 @@ impl Workspace {
         session_id: String,
         title: Option<String>,
         project_id: Option<String>,
+        category: Option<String>,
     ) -> Result<SessionRecord, String> {
+        // None = leave unchanged; Some(None) = clear; Some(Some(c)) = set.
+        let category = match category.as_deref().map(str::trim) {
+            None => None,
+            Some("") => Some(None),
+            Some(value) if value.chars().count() > MAX_SESSION_CATEGORY_CHARS => {
+                return Err("Conversation categories must be 40 characters or fewer.".to_string());
+            }
+            Some(value) => Some(Some(value.to_string())),
+        };
         let mut core = self.core.lock().await;
 
         // Check the session exists before borrowing mutably.
@@ -4636,6 +4644,9 @@ impl Workspace {
                 session.project_id = Some(pid);
                 session.project_root = Some(root);
             }
+        }
+        if let Some(category) = category {
+            session.category = category;
         }
 
         session.updated_at = chrono::Utc::now().to_rfc3339();
@@ -4778,10 +4789,10 @@ impl Workspace {
     ) -> Result<ModelPreferences, String> {
         let mut core = self.core.lock().await;
 
-        if let Some(ref mid) = model_id {
-            if !core.model_selector.is_model_available(mid) {
-                return Err(format!("Model {} is not available", mid));
-            }
+        if let Some(ref mid) = model_id
+            && !core.model_selector.is_model_available(mid)
+        {
+            return Err(format!("Model {} is not available", mid));
         }
 
         core.model_selector
@@ -5058,11 +5069,29 @@ impl Workspace {
         &self,
         session_id: String,
         content: String,
+        attachments: Option<Vec<String>>,
     ) -> Result<SessionRecord, String> {
         let content = content.trim().to_string();
-        if content.is_empty() {
+        // Validate attachments before anything is marked busy or stored.
+        let paths = attachments.unwrap_or_default();
+        let attachments = tokio::task::spawn_blocking(move || load_session_attachments(&paths))
+            .await
+            .map_err(|e| format!("Reading attachments failed: {e}"))??;
+        if content.is_empty() && attachments.is_empty() {
             return Err("Message cannot be empty".to_string());
         }
+        let user_message = SessionMessage {
+            id: Uuid::new_v4().to_string(),
+            role: "user".to_string(),
+            content: content.clone(),
+            created_at: chrono::Utc::now().to_rfc3339(),
+            duration_ms: None,
+            exit_code: None,
+            error: None,
+            attachments,
+        };
+        // What the model / CLI agent actually receives this turn.
+        let content = session_message_agent_text(&user_message);
 
         let turn_id = Uuid::new_v4().to_string();
         let mut cli_cancel_rx: Option<watch::Receiver<bool>> = None;
@@ -5117,6 +5146,16 @@ impl Workspace {
                     max_sessions
                 ));
             }
+            if session.kind == SessionKind::Cli
+                && session.prompt_delivery == PromptDelivery::Argument
+                && cli_turn_prompt(session, &content).encode_utf16().count()
+                    > MAX_ARGUMENT_PROMPT_UTF16
+            {
+                return Err(format!(
+                    "This agent receives prompts on the command line, which is limited to about {} characters. Attach a smaller file or use an agent that reads stdin.",
+                    MAX_ARGUMENT_PROMPT_UTF16
+                ));
+            }
             session.busy = true;
             session.error = None;
             let is_cli = session.kind == SessionKind::Cli;
@@ -5148,17 +5187,6 @@ impl Workspace {
             }
         } else {
             None
-        };
-
-        let now = chrono::Utc::now().to_rfc3339();
-        let user_message = SessionMessage {
-            id: Uuid::new_v4().to_string(),
-            role: "user".to_string(),
-            content: content.clone(),
-            created_at: now,
-            duration_ms: None,
-            exit_code: None,
-            error: None,
         };
 
         {
@@ -5275,7 +5303,7 @@ impl Workspace {
                             Ok((text, None))
                         }
                         Err(error) => {
-                            let was_cancelled = cancel_rx.borrow().clone();
+                            let was_cancelled = *cancel_rx.borrow();
                             let terminal_kind = if was_cancelled { "cancelled" } else { "failed" };
                             let partial_text =
                                 partial.lock().map(|g| g.clone()).unwrap_or_default();
@@ -5356,6 +5384,7 @@ impl Workspace {
                 duration_ms: Some(duration_ms),
                 exit_code: None,
                 error: None,
+                attachments: Vec::new(),
             });
         } else if was_cancelled && session.kind == SessionKind::Prompt {
             // Partial output already persisted as assistant message below? We
@@ -5370,6 +5399,7 @@ impl Workspace {
                     duration_ms: Some(duration_ms),
                     exit_code: None,
                     error: None,
+                    attachments: Vec::new(),
                 });
             } else {
                 // success with partial or full text
@@ -5384,6 +5414,7 @@ impl Workspace {
                         duration_ms: Some(duration_ms),
                         exit_code: *exit_code,
                         error: None,
+                        attachments: Vec::new(),
                     });
                 }
             }
@@ -5405,6 +5436,7 @@ impl Workspace {
                         duration_ms: Some(duration_ms),
                         exit_code,
                         error: None,
+                        attachments: Vec::new(),
                     });
                 }
                 Err(error) => {
@@ -5417,6 +5449,7 @@ impl Workspace {
                         duration_ms: Some(duration_ms),
                         exit_code: None,
                         error: Some(error),
+                        attachments: Vec::new(),
                     });
                 }
             }
@@ -5593,14 +5626,13 @@ fn find_profile_config(
         return profile.config.clone();
     }
     if let Some(project_id) = project_id {
-        if let Some(project) = projects.iter().find(|project| project.id == project_id) {
-            if let Some(profile) = project
+        if let Some(project) = projects.iter().find(|project| project.id == project_id)
+            && let Some(profile) = project
                 .provider_profile_id
                 .as_deref()
                 .and_then(|id| profiles.iter().find(|profile| profile.id == id))
-            {
-                return profile.config.clone();
-            }
+        {
+            return profile.config.clone();
         }
         if let Some(profile) = profiles
             .iter()
@@ -5622,6 +5654,253 @@ fn find_profile_config(
         .unwrap_or_default()
 }
 
+const MAX_SESSION_ATTACHMENTS: usize = 10;
+const MAX_ATTACHMENT_BYTES: u64 = 512 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Reads and validates user-picked attachment files. Any invalid file rejects
+/// the whole set so nothing is sent.
+fn load_session_attachments(paths: &[String]) -> Result<Vec<SessionAttachment>, String> {
+    use std::io::Read as _;
+    if paths.len() > MAX_SESSION_ATTACHMENTS {
+        return Err(format!(
+            "Attach at most {} files per message.",
+            MAX_SESSION_ATTACHMENTS
+        ));
+    }
+    let mut total = 0u64;
+    let mut out = Vec::with_capacity(paths.len());
+    for raw in paths {
+        let path = Path::new(raw.trim());
+        if !path.is_absolute() {
+            return Err(format!(
+                "Attachment '{}' must be an absolute file path.",
+                raw.trim()
+            ));
+        }
+        let metadata = std::fs::metadata(path)
+            .map_err(|_| format!("Attachment '{}' was not found.", path.display()))?;
+        if !metadata.is_file() {
+            return Err(format!(
+                "Attachment '{}' is not a regular file.",
+                path.display()
+            ));
+        }
+        // Read at most one byte past the limit: the file may have grown since
+        // the metadata check, so only the bytes actually read count.
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| file.take(MAX_ATTACHMENT_BYTES + 1).read_to_end(&mut bytes))
+            .map_err(|e| format!("Attachment '{}' could not be read: {}", path.display(), e))?;
+        if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
+            return Err(format!(
+                "Attachment '{}' is larger than 512 KiB. Attach a smaller file or an excerpt.",
+                path.display()
+            ));
+        }
+        total += bytes.len() as u64;
+        if total > MAX_TOTAL_ATTACHMENT_BYTES {
+            return Err(format!(
+                "Attachments exceed 2 MiB in total (at '{}'). Attach fewer or smaller files.",
+                path.display()
+            ));
+        }
+        if bytes.contains(&0) {
+            return Err(format!(
+                "Attachment '{}' looks like a binary file. Only text files can be attached.",
+                path.display()
+            ));
+        }
+        let content = String::from_utf8(bytes).map_err(|_| {
+            format!(
+                "Attachment '{}' is not valid UTF-8 text. Save it as UTF-8 and try again.",
+                path.display()
+            )
+        })?;
+        out.push(SessionAttachment {
+            name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.display().to_string()),
+            path: path.display().to_string(),
+            bytes: content.len() as u64,
+            content,
+        });
+    }
+    Ok(out)
+}
+
+/// The text a model or CLI agent receives for a message: the user's own text
+/// followed by one delimited block per attachment.
+fn session_message_agent_text(message: &SessionMessage) -> String {
+    let mut text = message.content.clone();
+    for attachment in &message.attachments {
+        text.push_str(&format!(
+            "\n\n[Attached file: {}]\nPath: {}\n{}",
+            attachment.name,
+            attachment.path,
+            crate::report_markdown::fenced(&attachment.content)
+        ));
+    }
+    text
+}
+
+/// A replayed message whose attachments are no longer sent in full.
+fn session_message_omitted_text(message: &SessionMessage) -> String {
+    let mut text = message.content.clone();
+    for attachment in &message.attachments {
+        text.push_str(&format!(
+            "\n\n[Attached file: {}, {}, {} bytes; content omitted]",
+            attachment.name, attachment.path, attachment.bytes
+        ));
+    }
+    text
+}
+
+// ponytail: earlier attachments are replayed in full only for the newest
+// REPLAYED_ATTACHMENT_USER_MESSAGES user messages (up to 2 x 2 MiB); older ones
+// become a one-line note. Switch to a token budget if that still overflows
+// model context windows.
+const REPLAYED_ATTACHMENT_USER_MESSAGES: usize = 2;
+
+/// Replay text for each history message, oldest first.
+fn replayed_history_texts(session: &SessionRecord) -> Vec<(&SessionMessage, String)> {
+    let mut newer_user_messages = 0usize;
+    let mut texts: Vec<(&SessionMessage, String)> = session
+        .messages
+        .iter()
+        .rev()
+        .map(|message| {
+            let full = newer_user_messages < REPLAYED_ATTACHMENT_USER_MESSAGES;
+            if message.role == "user" {
+                newer_user_messages += 1;
+            }
+            let text = if full {
+                session_message_agent_text(message)
+            } else {
+                session_message_omitted_text(message)
+            };
+            (message, text)
+        })
+        .collect();
+    texts.reverse();
+    texts
+}
+
+/// Windows limits a whole command line to 32,767 UTF-16 units; leave room for
+/// the executable and its other arguments.
+const MAX_ARGUMENT_PROMPT_UTF16: usize = 30_000;
+
+const MAX_PROJECT_TAGS: usize = 12;
+const MAX_PROJECT_TAG_CHARS: usize = 32;
+const MAX_SESSION_CATEGORY_CHARS: usize = 40;
+
+/// Trims tags, collapses inner whitespace, drops empties and case-insensitive
+/// duplicates (first spelling wins). Over-long tags and too many tags are
+/// errors rather than silent truncation.
+fn sanitize_project_tags(tags: Vec<String>) -> Result<Vec<String>, String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for tag in tags {
+        let tag = tag.split_whitespace().collect::<Vec<_>>().join(" ");
+        if tag.is_empty() {
+            continue;
+        }
+        if tag.chars().count() > MAX_PROJECT_TAG_CHARS {
+            return Err("Tags must be 32 characters or fewer.".to_string());
+        }
+        if seen.insert(tag.to_lowercase()) {
+            out.push(tag);
+        }
+    }
+    if out.len() > MAX_PROJECT_TAGS {
+        return Err(format!(
+            "A project can have at most {} tags.",
+            MAX_PROJECT_TAGS
+        ));
+    }
+    Ok(out)
+}
+
+/// Refuses folders whose removal would be catastrophic or surprising: links
+/// (the link target would vanish, not the registered folder), filesystem
+/// roots, the user's home directory or any ancestor of it, and Archify's own
+/// data directory or any ancestor of it. Returns the plain (non-`\\?\`)
+/// canonical path to move.
+fn check_safe_to_trash(
+    path: &Path,
+    home: Option<&Path>,
+    data_dir: &Path,
+) -> Result<PathBuf, String> {
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|_| format!("Project folder {} does not exist.", path.display()))?;
+    // On Windows `is_symlink` also covers junctions and mount points.
+    if metadata.file_type().is_symlink() {
+        return Err(format!(
+            "{} is a link (junction or symbolic link), so its target would be moved instead. Remove the project without deleting files and delete the folder yourself.",
+            path.display()
+        ));
+    }
+    // Containment checks compare std's canonical form, which is verbatim
+    // (`\\?\`) on both sides on Windows; dunce may shorten only one side.
+    let canonical = std::fs::canonicalize(path)
+        .map_err(|_| format!("Project folder {} does not exist.", path.display()))?;
+    let shown = dunce::simplified(&canonical).to_path_buf();
+    if !canonical.is_dir() {
+        return Err(format!("{} is not a folder.", shown.display()));
+    }
+    if canonical.parent().is_none() {
+        return Err(format!(
+            "{} is a filesystem root and cannot be moved to the Recycle Bin.",
+            shown.display()
+        ));
+    }
+    if let Some(home) = home
+        && canonical_lenient(home).starts_with(&canonical)
+    {
+        return Err(format!(
+            "{} is your home folder or contains it, so it cannot be moved to the Recycle Bin.",
+            shown.display()
+        ));
+    }
+    if canonical_lenient(data_dir).starts_with(&canonical) {
+        return Err(format!(
+            "{} contains Archify's data folder, so it cannot be moved to the Recycle Bin.",
+            shown.display()
+        ));
+    }
+    // The shell does not accept `\\?\` paths, which dunce keeps for paths it
+    // cannot shorten safely (for example longer than 260 characters).
+    if shown.as_os_str().to_string_lossy().starts_with(r"\\?\") {
+        return Err(format!(
+            "The path {} is too long for the Recycle Bin. Remove the project without deleting files and delete the folder yourself.",
+            shown.display()
+        ));
+    }
+    Ok(shown)
+}
+
+/// std-canonical form of `path`, resolving its deepest existing ancestor when
+/// the path itself does not exist yet.
+fn canonical_lenient(path: &Path) -> PathBuf {
+    for ancestor in path.ancestors() {
+        if let Ok(canonical) = std::fs::canonicalize(ancestor) {
+            return match path.strip_prefix(ancestor) {
+                Ok(rest) if !rest.as_os_str().is_empty() => canonical.join(rest),
+                _ => canonical,
+            };
+        }
+    }
+    path.to_path_buf()
+}
+
+fn user_home_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
 fn project_name_from_root(root: &str) -> String {
     Path::new(root)
         .file_name()
@@ -5638,12 +5917,12 @@ fn load_sessions(dir: &Path) -> Vec<SessionRecord> {
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
-            if let Ok(content) = std::fs::read_to_string(&path) {
-                if let Ok(mut session) = serde_json::from_str::<SessionRecord>(&content) {
-                    session.busy = false;
-                    if !session.id.is_empty() {
-                        sessions.push(session);
-                    }
+            if let Ok(content) = std::fs::read_to_string(&path)
+                && let Ok(mut session) = serde_json::from_str::<SessionRecord>(&content)
+            {
+                session.busy = false;
+                if !session.id.is_empty() {
+                    sessions.push(session);
                 }
             }
         }
@@ -5670,15 +5949,12 @@ fn normalize_profile_config(
     existing: &ProviderConfig,
     input: ProviderConfigInput,
 ) -> Result<ProviderConfig, String> {
-    let scratch = std::env::temp_dir().join(format!("archify-profile-{}.json", Uuid::new_v4()));
-    let mut orchestrator =
-        Orchestrator::new_isolated(None, scratch.with_extension("history"), scratch.clone());
+    // Validation only: persist = false, so no file is written (paths unused).
+    let mut orchestrator = Orchestrator::new_isolated(None, PathBuf::new(), PathBuf::new());
     orchestrator.config = existing.clone();
-    let result = orchestrator
-        .configure_providers(input)
-        .map(|_| orchestrator.config.clone());
-    let _ = std::fs::remove_file(&scratch);
-    result
+    orchestrator
+        .apply_provider_input(input, false)
+        .map(|_| orchestrator.config.clone())
 }
 
 async fn run_prompt_stream_turn<F>(
@@ -5706,23 +5982,7 @@ where
         .clone()
         .unwrap_or_else(|| "gpt-4o-mini".to_string());
 
-    let mut messages: Vec<(String, String)> = vec![(
-        "system".to_string(),
-        "You are a helpful AI coding assistant working inside the user's project. \
-         Answer clearly and concretely, and prefer short code examples when useful."
-            .to_string(),
-    )];
-    for message in &session.messages {
-        let role = match message.role.as_str() {
-            "user" => "user",
-            "assistant" => "assistant",
-            _ => continue,
-        };
-        if !message.content.trim().is_empty() && message.error.is_none() {
-            messages.push((role.to_string(), message.content.clone()));
-        }
-    }
-    messages.push(("user".to_string(), content.to_string()));
+    let messages = prompt_turn_messages(session, content);
 
     let client = CloudHttpPlannerReviewer::new(endpoint, model, config.api_key.clone());
     if !client.has_usable_credentials() {
@@ -5750,6 +6010,53 @@ where
             }
         }
     }
+}
+
+/// Chat messages for a prompt turn: system prompt, replayed history (with
+/// attachments), then this turn's delivered text.
+fn prompt_turn_messages(session: &SessionRecord, content: &str) -> Vec<(String, String)> {
+    let mut messages: Vec<(String, String)> = vec![(
+        "system".to_string(),
+        "You are a helpful AI coding assistant working inside the user's project. \
+         Answer clearly and concretely, and prefer short code examples when useful."
+            .to_string(),
+    )];
+    for (message, text) in replayed_history_texts(session) {
+        let role = match message.role.as_str() {
+            "user" => "user",
+            "assistant" => "assistant",
+            _ => continue,
+        };
+        if !text.trim().is_empty() && message.error.is_none() {
+            messages.push((role.to_string(), text));
+        }
+    }
+    messages.push(("user".to_string(), content.to_string()));
+    messages
+}
+
+/// The single prompt a CLI agent receives: prior conversation (with
+/// attachments), then this turn's delivered text.
+fn cli_turn_prompt(session: &SessionRecord, content: &str) -> String {
+    let mut prompt = String::new();
+    if !session.messages.is_empty() {
+        prompt.push_str("Conversation so far:\n");
+        for (message, text) in replayed_history_texts(session) {
+            let label = match message.role.as_str() {
+                "user" => "User",
+                "assistant" => "Assistant",
+                "system" => "System",
+                _ => continue,
+            };
+            prompt.push_str(label);
+            prompt.push_str(": ");
+            prompt.push_str(&text);
+            prompt.push_str("\n\n");
+        }
+        prompt.push_str("Continue the conversation.\n\nUser: ");
+    }
+    prompt.push_str(content);
+    prompt
 }
 
 fn prompt_credential_error(profile_label: Option<&str>) -> String {
@@ -5786,24 +6093,7 @@ async fn run_cli_turn(
         .ok_or_else(|| "This session has no CLI executable configured.".to_string())?
         .to_string();
 
-    let mut prompt = String::new();
-    if !session.messages.is_empty() {
-        prompt.push_str("Conversation so far:\n");
-        for message in &session.messages {
-            let label = match message.role.as_str() {
-                "user" => "User",
-                "assistant" => "Assistant",
-                "system" => "System",
-                _ => continue,
-            };
-            prompt.push_str(label);
-            prompt.push_str(": ");
-            prompt.push_str(&message.content);
-            prompt.push_str("\n\n");
-        }
-        prompt.push_str("Continue the conversation.\n\nUser: ");
-    }
-    prompt.push_str(content);
+    let prompt = cli_turn_prompt(session, content);
 
     let executor = ProcessCliExecutor::with_prompt_delivery(
         executable,
@@ -5883,7 +6173,8 @@ mod credential_tests {
 
     #[tokio::test]
     async fn provider_credentials_are_profile_scoped_and_survive_workspace_reload() {
-        let dir = std::env::temp_dir().join(format!("workspace_credentials_{}", Uuid::new_v4()));
+        let dir = crate::test_support::scratch_root()
+            .join(format!("workspace_credentials_{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = Arc::new(MemoryCredentialStore::default());
         let first = Workspace::new_with_credential_store(None, dir.clone(), store.clone());
@@ -5987,8 +6278,8 @@ mod credential_tests {
 
     #[tokio::test]
     async fn replacing_or_deleting_credentials_preserves_profile_on_storage_failure() {
-        let dir =
-            std::env::temp_dir().join(format!("workspace_credential_update_{}", Uuid::new_v4()));
+        let dir = crate::test_support::scratch_root()
+            .join(format!("workspace_credential_update_{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = Arc::new(MemoryCredentialStore::default());
         let workspace = Workspace::new_with_credential_store(None, dir.clone(), store.clone());
@@ -6131,30 +6422,32 @@ mod config_precedence_tests {
             sessions: Vec::new(),
             runtimes: HashMap::new(),
             handoffs_in_progress: HashSet::new(),
+            removing_projects: HashSet::new(),
             cli_turns: HashMap::new(),
             prompt_turns: HashMap::new(),
-            history_dir: std::env::temp_dir().join("test_history"),
-            sessions_dir: std::env::temp_dir().join("test_sessions"),
-            workspace_path: std::env::temp_dir().join("test_workspace.json"),
-            config_path: std::env::temp_dir().join("test_config.json"),
+            history_dir: crate::test_support::scratch_root().join("test_history"),
+            sessions_dir: crate::test_support::scratch_root().join("test_sessions"),
+            workspace_path: crate::test_support::scratch_root().join("test_workspace.json"),
+            config_path: crate::test_support::scratch_root().join("test_config.json"),
             app_handle: None,
             credential_store: Arc::new(crate::credentials::UnavailableCredentialStore),
             model_selector: crate::model_selection::ModelSelector::new(),
             token_usage_tracker: Arc::new(StdMutex::new(
                 crate::token_usage::TokenUsageTracker::new(
-                    std::env::temp_dir().join("test_token_usage.json"),
+                    crate::test_support::scratch_root().join("test_token_usage.json"),
                 ),
             )),
             monitoring_hub: MonitoringHub::headless(),
             reported_task_results: HashSet::new(),
-            notification_path: std::env::temp_dir().join("test_notifications.json"),
+            notification_path: crate::test_support::scratch_root().join("test_notifications.json"),
             notifications: Vec::new(),
             notification_dedup: HashSet::new(),
-            activity_path: std::env::temp_dir().join("test_activity.json"),
+            activity_path: crate::test_support::scratch_root().join("test_activity.json"),
             activity: Vec::new(),
             activity_dedup: HashSet::new(),
             last_task_states: HashMap::new(),
             last_monitoring_sequence: 0,
+            execution_gate: Arc::new(Mutex::new(())),
         }
     }
 
@@ -6168,7 +6461,9 @@ mod config_precedence_tests {
         core.projects.push(ProjectRecord {
             id: project_id.clone(),
             name: "test-project".to_string(),
-            root: std::env::temp_dir().to_string_lossy().to_string(),
+            root: crate::test_support::scratch_root()
+                .to_string_lossy()
+                .to_string(),
             provider_profile_id: Some(profile_id.clone()),
             created_at: chrono::Utc::now().to_rfc3339(),
             last_opened_at: chrono::Utc::now().to_rfc3339(),
@@ -6239,7 +6534,9 @@ mod config_precedence_tests {
         core.projects.push(ProjectRecord {
             id: project_id.clone(),
             name: "proj".to_string(),
-            root: std::env::temp_dir().to_string_lossy().to_string(),
+            root: crate::test_support::scratch_root()
+                .to_string_lossy()
+                .to_string(),
             provider_profile_id: Some(profile_id.clone()),
             created_at: chrono::Utc::now().to_rfc3339(),
             last_opened_at: chrono::Utc::now().to_rfc3339(),
@@ -6397,7 +6694,8 @@ mod conversation_tests {
     use crate::models::SessionKind;
 
     fn make_workspace() -> Workspace {
-        let dir = std::env::temp_dir().join(format!("archify_conv_test_{}", Uuid::new_v4()));
+        let dir = crate::test_support::scratch_root()
+            .join(format!("archify_conv_test_{}", Uuid::new_v4()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Workspace::new_with_paths(None, dir)
@@ -6461,7 +6759,9 @@ mod conversation_tests {
         // Create a project to associate with
         let project = workspace
             .add_project(
-                std::env::temp_dir().to_string_lossy().to_string(),
+                crate::test_support::scratch_root()
+                    .to_string_lossy()
+                    .to_string(),
                 Some("test project".to_string()),
             )
             .await
@@ -6473,7 +6773,12 @@ mod conversation_tests {
 
         // Rename
         let updated = workspace
-            .update_session(session.id.clone(), Some("Renamed Title".to_string()), None)
+            .update_session(
+                session.id.clone(),
+                Some("Renamed Title".to_string()),
+                None,
+                None,
+            )
             .await
             .unwrap();
         assert_eq!(updated.title, "Renamed Title");
@@ -6481,7 +6786,7 @@ mod conversation_tests {
 
         // Associate with project
         let updated = workspace
-            .update_session(session.id.clone(), None, Some(project.id.clone()))
+            .update_session(session.id.clone(), None, Some(project.id.clone()), None)
             .await
             .unwrap();
         assert_eq!(updated.project_id, Some(project.id.clone()));
@@ -6489,7 +6794,7 @@ mod conversation_tests {
 
         // Clear project association
         let updated = workspace
-            .update_session(session.id.clone(), None, Some(String::new()))
+            .update_session(session.id.clone(), None, Some(String::new()), None)
             .await
             .unwrap();
         assert_eq!(updated.project_id, None);
@@ -6502,7 +6807,7 @@ mod conversation_tests {
         let session = create_test_session(&workspace, "Title").await;
 
         let err = workspace
-            .update_session(session.id.clone(), Some("   ".to_string()), None)
+            .update_session(session.id.clone(), Some("   ".to_string()), None, None)
             .await
             .unwrap_err();
         assert!(err.contains("empty"));
@@ -6518,6 +6823,7 @@ mod conversation_tests {
                 session.id.clone(),
                 None,
                 Some("non-existent-project-id".to_string()),
+                None,
             )
             .await
             .unwrap_err();
@@ -6536,7 +6842,7 @@ mod conversation_tests {
 
         // Sending a message to an archived session should fail.
         let err = workspace
-            .send_session_message(session.id.clone(), "hello".to_string())
+            .send_session_message(session.id.clone(), "hello".to_string(), None)
             .await
             .unwrap_err();
         assert!(err.contains("archived"));
@@ -6548,7 +6854,7 @@ mod conversation_tests {
             .await
             .unwrap();
         let result = workspace
-            .send_session_message(session.id.clone(), "hello".to_string())
+            .send_session_message(session.id.clone(), "hello".to_string(), None)
             .await;
         match result {
             Err(err) => {
@@ -6569,21 +6875,16 @@ mod conversation_tests {
     async fn session_list_filters_by_project() {
         let workspace = make_workspace();
 
-        let _ = std::fs::create_dir_all(std::env::temp_dir().join("sub"));
+        let root = crate::test_support::scratch_root();
+        let _ = std::fs::create_dir_all(root.join("sub"));
 
         let p1 = workspace
-            .add_project(
-                std::env::temp_dir().to_string_lossy().to_string(),
-                Some("P1".to_string()),
-            )
+            .add_project(root.to_string_lossy().to_string(), Some("P1".to_string()))
             .await
             .unwrap();
         let p2 = workspace
             .add_project(
-                std::env::temp_dir()
-                    .join("sub")
-                    .to_string_lossy()
-                    .to_string(),
+                root.join("sub").to_string_lossy().to_string(),
                 Some("P2".to_string()),
             )
             .await
@@ -6592,12 +6893,12 @@ mod conversation_tests {
         let s1 = create_test_session(&workspace, "S1").await;
         // Associate with project
         workspace
-            .update_session(s1.id.clone(), None, Some(p1.id.clone()))
+            .update_session(s1.id.clone(), None, Some(p1.id.clone()), None)
             .await
             .unwrap();
         let s2 = create_test_session(&workspace, "S2").await;
         workspace
-            .update_session(s2.id.clone(), None, Some(p2.id.clone()))
+            .update_session(s2.id.clone(), None, Some(p2.id.clone()), None)
             .await
             .unwrap();
 
@@ -6639,7 +6940,7 @@ mod archify_md_discovery_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let d = std::env::temp_dir().join(format!(
+        let d = crate::test_support::scratch_root().join(format!(
             "archify_archifymd_{}_{}_{}",
             label,
             std::process::id(),
@@ -6716,3 +7017,7 @@ mod archify_md_discovery_tests {
         let _ = fs::remove_dir_all(dir);
     }
 }
+
+#[cfg(test)]
+#[path = "workspace_spec_tests.rs"]
+mod spec_tests;

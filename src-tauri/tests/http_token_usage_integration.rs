@@ -1,3 +1,5 @@
+mod common;
+
 use archify_lib::models::{ExecutorResult, Plan, VerificationResult};
 use archify_lib::providers::PlannerReviewer;
 use archify_lib::providers::cloud_http::CloudHttpPlannerReviewer;
@@ -91,7 +93,7 @@ fn openai_reply(content: &str, usage: Option<serde_json::Value>, id: &str) -> St
 
 #[tokio::test]
 async fn chat_response_records_usage_attributed_and_persisted() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let response = openai_reply(
         "chat answer",
@@ -138,7 +140,7 @@ async fn chat_response_records_usage_attributed_and_persisted() {
 
 #[tokio::test]
 async fn planning_response_records_usage_once_with_plan_attribution() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let plan = serde_json::json!({
         "summary": "Implement feature",
@@ -169,7 +171,7 @@ async fn planning_response_records_usage_once_with_plan_attribution() {
 
 #[tokio::test]
 async fn partial_usage_records_only_reported_counts_without_inventing_totals() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let response = openai_reply(
         "partial",
@@ -200,7 +202,7 @@ async fn partial_usage_records_only_reported_counts_without_inventing_totals() {
 
 #[tokio::test]
 async fn review_response_records_usage_with_review_attribution() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let review = serde_json::json!({
         "verdict": "complete",
@@ -256,7 +258,7 @@ async fn review_response_records_usage_with_review_attribution() {
 
 #[tokio::test]
 async fn missing_usage_records_unknown_counts_and_failed_api_does_not_record() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let missing_usage = openai_reply("no usage", None, "missing-usage-response");
     let (endpoint, mock) = mock_openai_response(missing_usage, "200 OK", 1).await;
@@ -305,7 +307,7 @@ async fn missing_usage_records_unknown_counts_and_failed_api_does_not_record() {
 
 #[tokio::test]
 async fn response_id_dedup_prevents_duplicate_accounting_and_preserves_cache_semantics() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let anthropic_usage = serde_json::json!({
         "input_tokens": 40,

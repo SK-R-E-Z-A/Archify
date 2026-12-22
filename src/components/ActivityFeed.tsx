@@ -43,7 +43,7 @@ const OUTCOME_COLORS: Record<string, string> = {
   success: "#73c69c",
   failure: "#ff8a8a",
   cancelled: "#f5c842",
-  info: "#6aa6ff",
+  info: "var(--accent-text)",
 };
 
 const OUTCOME_LABELS: Record<string, string> = {
@@ -316,18 +316,18 @@ export function ActivityFeed({
                       background: "#1a1d24",
                       border: "1px solid #2f3542",
                       borderRadius: 8,
-                      borderLeft: `4px solid ${OUTCOME_COLORS[record.outcome] || "#6aa6ff"}`,
+                      borderLeft: `4px solid ${OUTCOME_COLORS[record.outcome] || "var(--accent-text)"}`,
                     }}
                     onClick={() => record.task_id && onNavigateToTask?.(record.task_id, record.project_id)}
                   >
                     <div style={{ width: 32, flexShrink: 0, textAlign: "center" }}>
-                      <div style={{ width: 10, height: 10, borderRadius: "50%", background: OUTCOME_COLORS[record.outcome] || "#6aa6ff", margin: "0 auto 4px" }} />
+                      <div style={{ width: 10, height: 10, borderRadius: "50%", background: OUTCOME_COLORS[record.outcome] || "var(--accent-text)", margin: "0 auto 4px" }} />
                       <span style={{ fontSize: 10, color: "#9aa0ad" }}>{formatRelativeTime(record.timestamp)}</span>
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
                         <span className="activity-event-type" style={{ fontWeight: 600, color: "#e3e5ec", fontSize: 14 }}>{getEventTypeLabel(record.event_type)}</span>
-                        <span className="activity-outcome" style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${(OUTCOME_COLORS[record.outcome] || "#6aa6ff")}22`, color: OUTCOME_COLORS[record.outcome] || "#6aa6ff", fontWeight: 500, textTransform: "capitalize" }}>
+                        <span className="activity-outcome" style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${(OUTCOME_COLORS[record.outcome] || "var(--accent-text)")}22`, color: OUTCOME_COLORS[record.outcome] || "var(--accent-text)", fontWeight: 500, textTransform: "capitalize" }}>
                           {OUTCOME_LABELS[record.outcome] || record.outcome}
                         </span>
                         {record.iteration !== null && (

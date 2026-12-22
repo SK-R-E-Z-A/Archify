@@ -64,12 +64,12 @@ const STATUS_COLORS: Record<string, string> = {
   completed: "#73c69c",
   failed: "#ff8a8a",
   cancelled: "#f5c842",
-  executing: "#6aa6ff",
-  verifying: "#6aa6ff",
-  reviewing: "#6aa6ff",
+  executing: "var(--accent-text)",
+  verifying: "var(--accent-text)",
+  reviewing: "var(--accent-text)",
   retrying: "#f5c842",
   queued: "#9aa0ad",
-  planning: "#6aa6ff",
+  planning: "var(--accent-text)",
   awaiting_approval: "#f5c842",
 };
 
@@ -186,7 +186,7 @@ export function TaskReportModal({
 
   if (!report) return null;
 
-  const statusColor = STATUS_COLORS[report.status] || "#6aa6ff";
+  const statusColor = STATUS_COLORS[report.status] || "var(--accent-text)";
 
   return (
     <div className="config-modal-backdrop" onClick={onClose}>
@@ -266,7 +266,7 @@ export function TaskReportModal({
               <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Verification Results ({report.verification_results.length})</h3>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {report.verification_results.map((v, idx) => (
-                  <details key={idx} style={{ background: "#0d1117", border: "1px solid #2f3542", borderRadius: 4, overflow: "hidden" }}>
+                  <details key={idx} style={{ background: "var(--surface-3)", border: "1px solid #2f3542", borderRadius: 4, overflow: "hidden" }}>
                     <summary style={{ display: "flex", alignItems: "center", gap: 8, padding: 12, cursor: "pointer" }}>
                       <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${VERIFICATION_STATUS_COLORS[v.status] || "#9aa0ad"}22`, color: VERIFICATION_STATUS_COLORS[v.status] || "#9aa0ad", fontWeight: 500, textTransform: "uppercase" }}>
                         {v.status.charAt(0).toUpperCase() + v.status.slice(1)}
@@ -291,7 +291,7 @@ export function TaskReportModal({
               <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Review Results ({report.review_results.length})</h3>
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 {report.review_results.map((r, idx) => (
-                  <div key={idx} style={{ background: "#0d1117", border: "1px solid #2f3542", borderRadius: 8, padding: 12 }}>
+                  <div key={idx} style={{ background: "var(--surface-3)", border: "1px solid #2f3542", borderRadius: 8, padding: 12 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
                       <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 12, background: `${REVIEW_VERDICT_COLORS[r.verdict] || "#9aa0ad"}22`, color: REVIEW_VERDICT_COLORS[r.verdict] || "#9aa0ad", fontWeight: 500, textTransform: "capitalize" }}>
                         {r.verdict.charAt(0).toUpperCase() + r.verdict.slice(1).replace("_", " ")}
@@ -308,7 +308,7 @@ export function TaskReportModal({
                     )}
                     {r.suggested_fix && (
                       <details style={{ marginTop: 8 }}>
-                        <summary style={{ fontSize: 11, color: "#6aa6ff", cursor: "pointer" }}>Suggested Fix</summary>
+                        <summary style={{ fontSize: 11, color: "var(--accent-text)", cursor: "pointer" }}>Suggested Fix</summary>
                         <p style={{ marginTop: 8, color: "#b4b8c6" }}>{r.suggested_fix}</p>
                       </details>
                     )}
@@ -384,7 +384,7 @@ export function TaskReportModal({
             <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Token Usage</h3>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
               <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 24, fontWeight: 600, color: "#6aa6ff" }}>{formatTokenCount(report.token_input)}</div>
+                <div style={{ fontSize: 24, fontWeight: 600, color: "var(--accent-text)" }}>{formatTokenCount(report.token_input)}</div>
                 <div style={{ fontSize: 11, color: "#9aa0ad" }}>Input Tokens</div>
               </div>
               <div style={{ textAlign: "center" }}>

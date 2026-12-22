@@ -52,8 +52,24 @@ npm run tauri build
 Artifacts are written under `src-tauri/target/release/`:
 
 - `archify.exe` — standalone executable
-- `bundle/msi/Archify_0.1.0_x64_en-US.msi` — MSI installer
-- `bundle/nsis/Archify_0.1.0_x64-setup.exe` — NSIS installer
+- `bundle/nsis/Archify_0.1.0_x64-setup.exe` — the Windows installer
+
+The installer:
+
+- runs on 64-bit Windows 10 and 11 (and on Windows 11 on ARM through x64 emulation); Windows 7 and 8
+  are not supported because Microsoft no longer ships WebView2 for them;
+- installs for the current user only, so it needs no administrator rights;
+- carries the WebView2 offline installer and sets it up silently if the PC lacks it, so it works
+  without an internet connection (this is why it is about 130 MB);
+- links the Visual C++ runtime statically, so no redistributable is needed;
+- adds a Start menu entry and an uninstaller under Settings → Apps.
+
+Building it downloads the WebView2 offline installer once, so the build machine needs internet.
+
+If the installer reports "Error opening file for writing" for `archify.exe`, it is running at Low integrity.
+That happens when it is started from a folder with a Low integrity label (some sandboxed tools label their
+workspace this way; check with `icacls <folder>`). Copy the installer to a normal folder such as Downloads
+and run it from there. An older MSI install of Archify should be removed first in Settings → Apps.
 
 To compile without creating installers:
 

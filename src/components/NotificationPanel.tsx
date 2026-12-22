@@ -40,7 +40,7 @@ type ProjectRecord = {
 };
 
 const SEVERITY_COLORS: Record<string, string> = {
-  info: "#6aa6ff",
+  info: "var(--accent-text)",
   success: "#73c69c",
   warning: "#f5c842",
   error: "#ff8a8a",
@@ -364,7 +364,7 @@ export function NotificationPanel({
                       background: "#1a1d24",
                       border: "1px solid #2f3542",
                       borderRadius: 8,
-                      borderLeft: `4px solid ${SEVERITY_COLORS[notification.severity] || "#6aa6ff"}`,
+                      borderLeft: `4px solid ${SEVERITY_COLORS[notification.severity] || "var(--accent-text)"}`,
                       opacity: notification.read ? 0.7 : 1,
                     }}
                     onClick={() => handleNavigate(notification)}
@@ -372,7 +372,7 @@ export function NotificationPanel({
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
                         <span className="notification-title" style={{ fontWeight: 600, color: "#e3e5ec", fontSize: 14 }}>{notification.title}</span>
-                        <span className="notification-severity" style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${SEVERITY_COLORS[notification.severity] || "#6aa6ff"}22`, color: SEVERITY_COLORS[notification.severity] || "#6aa6ff", fontWeight: 500, textTransform: "uppercase" }}>
+                        <span className="notification-severity" style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${SEVERITY_COLORS[notification.severity] || "var(--accent-text)"}22`, color: SEVERITY_COLORS[notification.severity] || "var(--accent-text)", fontWeight: 500, textTransform: "uppercase" }}>
                           {SEVERITY_LABELS[notification.severity] || notification.severity}
                         </span>
                         <span className="notification-category" style={{ fontSize: 10, color: "#9aa0ad", background: "#21252d", padding: "2px 6px", borderRadius: 4 }}>

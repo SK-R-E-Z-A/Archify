@@ -209,12 +209,12 @@ export default function InstructionManager({ projectRoot, projectId, taskId, onC
         </div>
       </div>
       {error && <div style={{ color: "#ff8a8a", fontSize: 12 }}>Error: {error}</div>}
-      {notice && <div style={{ color: "#8ad1ff", fontSize: 12 }}>{notice}</div>}
+      {notice && <div style={{ color: "var(--accent-text)", fontSize: 12 }}>{notice}</div>}
       <div style={{ display: "grid", gridTemplateColumns: "320px 1fr", gap: 12, minHeight: 320 }}>
         <div style={{ border: "1px solid #2b2d35", borderRadius: 8, padding: 8, overflow: "auto" }}>
           <div style={{ fontSize: 12, color: "#858895", marginBottom: 8 }}>Instructions ({items.length}) — project: {projectRoot || "none"}</div>
           {items.map((r) => (
-            <div key={r.id} style={{ border: "1px solid #333741", borderRadius: 6, padding: 8, marginBottom: 8, background: selectedId === r.id ? "#1d2230" : "#18191e", opacity: r.enabled ? 1 : 0.65 }}>
+            <div key={r.id} style={{ border: "1px solid #333741", borderRadius: 6, padding: 8, marginBottom: 8, background: selectedId === r.id ? "var(--surface-3)" : "#18191e", opacity: r.enabled ? 1 : 0.65 }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                 <button onClick={() => { setSelectedId(r.id); setPreview(null); if (!r.managed) setNotice("Discovered files are read-only references. Create a managed instruction to customize behavior."); }} style={{ textAlign: "left", background: "transparent", border: 0, color: "inherit", padding: 0, flex: 1 }}>
                   <div style={{ fontWeight: 600, fontSize: 13 }}>{r.title} {!r.managed ? <span style={{ fontSize: 11, color: "#b8a46a" }}>(discovered)</span> : null}</div>

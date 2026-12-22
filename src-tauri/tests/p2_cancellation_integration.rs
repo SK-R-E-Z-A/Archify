@@ -9,6 +9,9 @@
 //! All tests use real Windows processes through `run_process` and/or the
 //! orchestrator's `cancel_task` path.
 
+mod common;
+use crate::common::scratch_dir;
+
 use archify_lib::models::{ProviderConfigInput, TaskState};
 use archify_lib::monitoring::{EventContext, MonitoringHub};
 use archify_lib::orchestrator::{
@@ -22,19 +25,6 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, watch};
 
 type SharedOrch = Arc<Mutex<Orchestrator>>;
-
-fn scratch_dir(tag: &str) -> PathBuf {
-    // Prefer the workspace TEMP/TMP if available (configured for test runs),
-    // otherwise fall back to the OS temp directory.
-    let base = std::env::var_os("TEMP")
-        .or_else(|| std::env::var_os("TMP"))
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    let dir = base.join(format!("archify_p2_{tag}_{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir)
-        .unwrap_or_else(|e| panic!("failed to create scratch dir {dir:?}: {e}"));
-    dunce::canonicalize(&dir).unwrap_or(dir)
-}
 
 async fn setup_orch(tag: &str) -> (SharedOrch, PathBuf) {
     let history_dir = scratch_dir(&format!("{tag}_hist"));
@@ -63,10 +53,11 @@ async fn wait_for_state(
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(timeout_secs) {
         let guard = orch.lock().await;
-        if let Some(t) = guard.current_task.as_ref() {
-            if t.id == task_id && t.state == expected {
-                return true;
-            }
+        if let Some(t) = guard.current_task.as_ref()
+            && t.id == task_id
+            && t.state == expected
+        {
+            return true;
         }
         drop(guard);
         tokio::time::sleep(Duration::from_millis(50)).await;

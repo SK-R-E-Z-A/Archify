@@ -330,7 +330,7 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
       </div>
 
       {error && <div style={{ color: "#ff8a8a", fontSize: 12 }}>Error: {error}</div>}
-      {notice && <div style={{ color: "#8ad1ff", fontSize: 12 }}>{notice}</div>}
+      {notice && <div style={{ color: "var(--accent-text)", fontSize: 12 }}>{notice}</div>}
 
       <div
         style={{
@@ -412,7 +412,7 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
                   borderRadius: 6,
                   padding: 8,
                   marginBottom: 8,
-                  background: selectedId === record.id ? "#1d2230" : "#18191e",
+                  background: selectedId === record.id ? "var(--surface-3)" : "#18191e",
                   opacity: record.enabled ? 1 : 0.7,
                 }}
               >
@@ -440,7 +440,7 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
                             record.source === "discovered"
                               ? "#b8a46a"
                               : record.source === "imported"
-                                ? "#8ad1ff"
+                                ? "var(--accent-text)"
                                 : "#9be28a",
                         }}
                       >

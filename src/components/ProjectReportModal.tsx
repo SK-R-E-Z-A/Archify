@@ -38,7 +38,7 @@ const STATUS_COLORS = {
   failed: "#ff8a8a",
   cancelled: "#f5c842",
   queued: "#9aa0ad",
-  active: "#6aa6ff",
+  active: "var(--accent-text)",
 };
 
 function formatTokenCount(value: number | null): string {
@@ -151,7 +151,7 @@ export function ProjectReportModal({
             <ReportCard title="Queued" value={report.queued_tasks} color={STATUS_COLORS.queued} />
             <ReportCard title="Active" value={report.active_tasks} color={STATUS_COLORS.active} />
             <ReportCard title="Completion Rate" value={`${completionRatePercent}%`} color="#f5c842" />
-            <ReportCard title="Attempts" value={report.execution_attempts} color="#6aa6ff" />
+            <ReportCard title="Attempts" value={report.execution_attempts} color="var(--accent-text)" />
             <ReportCard title="Retries" value={report.retries} color="#f5c842" />
           </div>
 
@@ -179,7 +179,7 @@ export function ProjectReportModal({
             <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Aggregate Token Usage</h3>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
               <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 24, fontWeight: 600, color: "#6aa6ff" }}>{formatTokenCount(report.token_input)}</div>
+                <div style={{ fontSize: 24, fontWeight: 600, color: "var(--accent-text)" }}>{formatTokenCount(report.token_input)}</div>
                 <div style={{ fontSize: 11, color: "#9aa0ad" }}>Input Tokens</div>
               </div>
               <div style={{ textAlign: "center" }}>

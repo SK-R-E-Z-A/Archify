@@ -47,7 +47,7 @@ async fn select_project_persists_and_restores() {
     let workspace2 = Workspace::new_with_paths(None, dir);
 
     // Reload projects - should load from persisted workspace.json
-    let projects = workspace2.list_all_projects().await;
+    let projects = workspace2.list_projects().await.unwrap();
     assert_eq!(projects.len(), 1);
 
     // Select the same project in the new workspace
@@ -87,7 +87,7 @@ async fn description_and_tags_persist() {
     let workspace2 = Workspace::new_with_paths(None, dir);
 
     // Check that description and tags persist
-    let projects = workspace2.list_all_projects().await;
+    let projects = workspace2.list_projects().await.unwrap();
     assert_eq!(projects.len(), 1);
 
     let loaded_project = &projects[0];

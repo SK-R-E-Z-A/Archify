@@ -116,10 +116,9 @@ fn structured_output_args(
         args.splice(0..0, ["--output-format".to_string(), "json".to_string()]);
     } else if executable_name.eq_ignore_ascii_case("codex")
         && !args.iter().any(|arg| arg == "--json")
+        && let Some(exec_index) = args.iter().position(|arg| arg == "exec")
     {
-        if let Some(exec_index) = args.iter().position(|arg| arg == "exec") {
-            args.insert(exec_index + 1, "--json".to_string());
-        }
+        args.insert(exec_index + 1, "--json".to_string());
     }
 
     args
@@ -183,9 +182,7 @@ fn attach_to_job(
     use windows::Win32::Foundation::HANDLE;
 
     if let Some(raw) = child.raw_handle() {
-        if let Err(e) = job.assign_process(HANDLE(raw as _)) {
-            return Err(e);
-        }
+        job.assign_process(HANDLE(raw as _))?;
     }
     Ok(())
 }
@@ -214,15 +211,11 @@ async fn kill_process_tree(child: &mut tokio::process::Child, job: Option<&JobGu
 
 #[cfg(not(windows))]
 async fn kill_process_tree(child: &mut tokio::process::Child, _job: Option<&JobGuard>) {
-    use libc::{killpg, setpgid};
+    use libc::killpg;
 
-    let pid = child.id().expect("process has no id") as i32;
-
-    // Set the child's process group ID to its own PID so killpg can
-    // terminate the entire group.  This must happen before any descendants
-    // are spawned; we do it immediately after spawn via the job supervisor.
-    // We use setpgid(pid, pid) to create a new process group.
-    let _ = unsafe { setpgid(pid, pid) };
+    // The process group was created at spawn (see run_process), so the group id is the pid.
+    let Some(pid) = child.id() else { return };
+    let pid = pid as i32;
 
     // Send SIGTERM to the entire process group for graceful termination
     let _ = unsafe { killpg(pid, 15) }; // SIGTERM
@@ -251,7 +244,7 @@ pub async fn run_process(
     stdin_data: Option<Vec<u8>>,
     timeout_secs: u64,
     max_output_bytes: usize,
-    mut cancel_rx: Option<&mut watch::Receiver<bool>>,
+    cancel_rx: Option<&mut watch::Receiver<bool>>,
     task_id: Option<&str>,
 ) -> Result<ProcessOutput, String> {
     use crate::agent_lifecycle::AgentLifecycleTracker;
@@ -265,10 +258,14 @@ pub async fn run_process(
     .stderr(Stdio::piped())
     // Safety net if this future is dropped unexpectedly.
     .kill_on_drop(true);
+    // The child leads its own process group, so kill_process_tree can signal
+    // every descendant. Must be set at spawn, before any grandchild exists.
+    #[cfg(unix)]
+    cmd.process_group(0);
 
     if cancel_rx
         .as_deref()
-        .map_or(false, |receiver| *receiver.borrow())
+        .is_some_and(|receiver| *receiver.borrow())
     {
         return Err("Execution was cancelled before starting".to_string());
     }
@@ -318,13 +315,13 @@ pub async fn run_process(
         None
     };
 
-    if let Some(data) = stdin_data {
-        if let Some(mut stdin) = child.stdin.take() {
-            tokio::spawn(async move {
-                let _ = stdin.write_all(&data).await;
-                let _ = stdin.flush().await;
-            });
-        }
+    if let Some(data) = stdin_data
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        tokio::spawn(async move {
+            let _ = stdin.write_all(&data).await;
+            let _ = stdin.flush().await;
+        });
     }
 
     let stdout_pipe = child.stdout.take();
@@ -347,7 +344,7 @@ pub async fn run_process(
     });
 
     let wait_future = timeout(Duration::from_secs(timeout_secs), child.wait());
-    let wait_outcome = if let Some(receiver) = cancel_rx.as_deref_mut() {
+    let wait_outcome = if let Some(receiver) = cancel_rx {
         tokio::select! {
             res = wait_future => match res {
                 Ok(result) => WaitOutcome::Completed(result),
@@ -524,10 +521,10 @@ pub fn parse_cli_token_usage(stdout: &str) -> Option<crate::models::CliTokenUsag
                     == Some("token_count"))
     }
 
-    if let Ok(value) = serde_json::from_str::<Value>(stdout.trim()) {
-        if is_usage_report(&value) {
-            return extract(&value);
-        }
+    if let Ok(value) = serde_json::from_str::<Value>(stdout.trim())
+        && is_usage_report(&value)
+    {
+        return extract(&value);
     }
 
     let mut latest = None;
@@ -536,10 +533,10 @@ pub fn parse_cli_token_usage(stdout: &str) -> Option<crate::models::CliTokenUsag
         if line.is_empty() {
             continue;
         }
-        if let Ok(value) = serde_json::from_str::<Value>(line) {
-            if is_usage_report(&value) {
-                latest = extract(&value);
-            }
+        if let Ok(value) = serde_json::from_str::<Value>(line)
+            && is_usage_report(&value)
+        {
+            latest = extract(&value);
         }
     }
     latest
@@ -611,10 +608,10 @@ impl CodingExecutor for ProcessCliExecutor {
                 "ANTHROPIC_BASE_URL",
                 "CLAUDE_CONFIG_DIR",
             ] {
-                if let Ok(val) = env::var(var) {
-                    if !val.trim().is_empty() {
-                        cmd.env(var, val);
-                    }
+                if let Ok(val) = env::var(var)
+                    && !val.trim().is_empty()
+                {
+                    cmd.env(var, val);
                 }
             }
 
@@ -695,7 +692,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_support::scratch_root().join(format!(
             "archify_exec_{}_{}_{}",
             label,
             std::process::id(),
@@ -888,8 +885,8 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn executor_returns_explicit_cli_usage_from_structured_stdout() {
-        let root = tempfile::tempdir().unwrap();
-        let script = root.path().join("emit-usage.cmd");
+        let root = crate::test_support::scratch_root();
+        let script = root.join("emit-usage.cmd");
         std::fs::write(
             &script,
             "@echo off\necho {\"type\":\"result\",\"usage\":{\"input_tokens\":13,\"output_tokens\":4},\"model\":\"claude-sonnet-4\"}\n",
@@ -904,7 +901,7 @@ mod tests {
         );
         let (_tx, mut rx) = watch::channel(false);
         let result = exec
-            .execute("", root.path().to_str().unwrap(), None, &mut rx)
+            .execute("", root.to_str().unwrap(), None, &mut rx)
             .await
             .unwrap();
         assert_eq!(
@@ -933,8 +930,8 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn executor_does_not_report_usage_from_truncated_cli_output() {
-        let root = tempfile::tempdir().unwrap();
-        let script = root.path().join("emit-usage.cmd");
+        let root = crate::test_support::scratch_root();
+        let script = root.join("emit-usage.cmd");
         std::fs::write(
             &script,
             "@echo off\necho {\"type\":\"result\",\"usage\":{\"input_tokens\":13,\"output_tokens\":4}}\necho output-over-limit\n",
@@ -949,7 +946,7 @@ mod tests {
         );
         let (_tx, mut rx) = watch::channel(false);
         let result = exec
-            .execute("", root.path().to_str().unwrap(), None, &mut rx)
+            .execute("", root.to_str().unwrap(), None, &mut rx)
             .await
             .unwrap();
         assert!(result.stdout.contains("[Output truncated"));
