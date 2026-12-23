@@ -1,8 +1,8 @@
 [package]
 name = "archify"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local AI coding assistant with supervised task orchestration"
-authors = ["skrez"]
+authors = ["Reza"]
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -17,9 +17,6 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
-[dev-dependencies]
-tempfile = "3"
-
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
@@ -33,7 +30,9 @@ uuid = { version = "1", features = ["v4", "serde"] }
 portable-pty = "0.9"
 libc = "0.2"
 base64 = "0.22"
-windows = { version = "0.60", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_SystemServices", "Win32_Security"] }
+windows = { version = "0.60", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_SystemServices", "Win32_Security", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com", "Win32_Storage_FileSystem"] }
+# `#[implement]` (COM progress sink in recycle_bin.rs) expands to `::windows_core` paths.
+windows-core = "0.60"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }

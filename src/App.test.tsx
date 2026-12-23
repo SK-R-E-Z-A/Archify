@@ -144,13 +144,13 @@ describe("App integration", () => {
 
   it("renders the workspace snapshot from the backend", async () => {
     render(<App />);
-    expect(await screen.findByText("Alpha")).toBeInTheDocument();
+    expect((await screen.findAllByText("Alpha"))[0]).toBeInTheDocument();
     expect(screen.getAllByText(/No folder opened/).length).toBeGreaterThan(0);
   });
 
   it("opens and closes the Instructions modal", async () => {
     render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
     fireEvent.click(screen.getByRole("button", { name: /^Instructions$/i }));
     expect(await screen.findByText("Instruction Manager")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Close$/i }));
@@ -159,7 +159,7 @@ describe("App integration", () => {
 
   it("opens and closes the Skills modal", async () => {
     render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
     fireEvent.click(screen.getByRole("button", { name: /^Skills$/i }));
     expect(await screen.findByText("Skills Manager")).toBeInTheDocument();
     // close via backdrop click is not trivial; use the modal's close if present
@@ -167,10 +167,10 @@ describe("App integration", () => {
 
   it("lazy-mounts the terminal and preserves it when the panel closes", async () => {
     render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
     expect(screen.queryByTestId("terminal-workspace")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /^SHELL$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^SHELL$/i }));
     expect(await screen.findByTestId("terminal-workspace")).toBeInTheDocument();
     const before = mountCount.value;
 
@@ -192,7 +192,7 @@ describe("App integration", () => {
 
   it("subscribes to backend events once and cleans up on unmount", async () => {
     const { unmount } = render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
     expect(eventHandlers.get("orchestration_update")?.size).toBe(1);
     expect(eventHandlers.get("orchestration_log")?.size).toBe(1);
     expect(eventHandlers.get("workspace_update")?.size).toBe(1);
@@ -205,7 +205,7 @@ describe("App integration", () => {
 
   it("ignores stale task snapshots", async () => {
     render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
 
     emit("orchestration_update", makeTask({ state: "planning", updated_at: "2024-01-02T00:00:00Z" }));
     await waitFor(() => expect(document.querySelector("footer")?.textContent).toContain("Planning"));
@@ -223,7 +223,7 @@ describe("App integration", () => {
 
   it("does not count skipped graph steps as completed progress", async () => {
     render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
 
     emit("orchestration_update", makeTask({
       state: "executing",

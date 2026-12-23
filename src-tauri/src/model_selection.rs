@@ -8,7 +8,6 @@
 //! - Automatic model selection based on provider capabilities
 //! - Safe handling of unavailable/deprecated models
 
-use crate::models::{ProviderConfig, ProviderProfile};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -50,18 +49,6 @@ impl AiResponsibility {
             Self::Chat,
             Self::Default,
         ]
-    }
-
-    /// Display name for UI
-    pub fn display_name(&self) -> &'static str {
-        match self {
-            Self::Planning => "Planning & Reasoning",
-            Self::PromptGeneration => "Prompt Generation",
-            Self::CodeReview => "Code Review & Analysis",
-            Self::Coding => "Coding & Execution",
-            Self::Chat => "Chat & Conversation",
-            Self::Default => "Default",
-        }
     }
 
     /// Description for UI
@@ -274,11 +261,6 @@ impl ModelPreferences {
         self.manual_overrides.insert(context_id, model_id);
     }
 
-    /// Remove manual override
-    pub fn remove_manual_override(&mut self, context_id: &str) {
-        self.manual_overrides.remove(context_id);
-    }
-
     /// Get manual override for a specific context
     pub fn get_manual_override(&self, context_id: &str) -> Option<&String> {
         self.manual_overrides.get(context_id)
@@ -321,16 +303,6 @@ impl ModelSelector {
         self.available_models.insert(provider_id, models);
     }
 
-    /// Set deprecated models
-    pub fn set_deprecated_models(&mut self, models: HashSet<String>) {
-        self.deprecated_models = models;
-    }
-
-    /// Set invalid/unavailable models
-    pub fn set_invalid_models(&mut self, models: HashSet<String>) {
-        self.invalid_models = models;
-    }
-
     /// Set model preferences
     pub fn set_preferences(&mut self, preferences: ModelPreferences) {
         self.preferences = preferences;
@@ -360,53 +332,52 @@ impl ModelSelector {
         provider_id: Option<&str>,
     ) -> Option<ModelSelection> {
         // Check for manual override first
-        if let Some(context_id) = context_id {
-            if let Some(model_id) = self.preferences.get_manual_override(context_id) {
-                if let Some(selection) = self.resolve_model_selection(
-                    model_id,
-                    responsibility,
-                    provider_id,
-                    SelectionStrategy::ManualOverride,
-                ) {
-                    return Some(selection);
-                }
-                // Manual override failed, continue to next option
-            }
+        if let Some(context_id) = context_id
+            && let Some(model_id) = self.preferences.get_manual_override(context_id)
+            && let Some(selection) = self.resolve_model_selection(
+                model_id,
+                responsibility,
+                provider_id,
+                SelectionStrategy::ManualOverride,
+            )
+        {
+            return Some(selection);
         }
+        // Manual override failed, continue to next option
 
         // Check responsibility-specific preference
         if let Some(pref) = self
             .preferences
             .get_responsibility_preference(responsibility)
         {
-            if let Some(model_id) = &pref.model_id {
-                if let Some(selection) = self.resolve_model_selection(
+            if let Some(model_id) = &pref.model_id
+                && let Some(selection) = self.resolve_model_selection(
                     model_id,
                     responsibility,
                     provider_id,
                     SelectionStrategy::ResponsibilityPreference,
-                ) {
-                    return Some(selection);
-                }
-                // Responsibility preference failed, continue to next option
+                )
+            {
+                return Some(selection);
             }
+            // Responsibility preference failed, continue to next option
             if pref.auto_select && self.preferences.auto_selection_enabled {
                 return self.auto_select_model(responsibility, provider_id);
             }
         }
 
         // Check default model
-        if let Some(model_id) = &self.preferences.default_model_id {
-            if let Some(selection) = self.resolve_model_selection(
+        if let Some(model_id) = &self.preferences.default_model_id
+            && let Some(selection) = self.resolve_model_selection(
                 model_id,
                 responsibility,
                 provider_id,
                 SelectionStrategy::DefaultModel,
-            ) {
-                return Some(selection);
-            }
-            // Default model failed, continue to next option
+            )
+        {
+            return Some(selection);
         }
+        // Default model failed, continue to next option
 
         // Try automatic selection
         if self.preferences.auto_selection_enabled {
@@ -430,20 +401,20 @@ impl ModelSelector {
         }
 
         // Try to find the model in available models
-        if let Some(provider_id) = provider_id {
-            if let Some(provider_models) = self.available_models.get(provider_id) {
-                for model in provider_models {
-                    if model.id == model_id && model.suitable_for(responsibility) {
-                        return Some(ModelSelection {
-                            model_id: model_id.to_string(),
-                            model_name: model.name.clone(),
-                            provider_id: provider_id.to_string(),
-                            provider_name: model.provider_name.clone(),
-                            responsibility,
-                            strategy,
-                            auto_selected: false,
-                        });
-                    }
+        if let Some(provider_id) = provider_id
+            && let Some(provider_models) = self.available_models.get(provider_id)
+        {
+            for model in provider_models {
+                if model.id == model_id && model.suitable_for(responsibility) {
+                    return Some(ModelSelection {
+                        model_id: model_id.to_string(),
+                        model_name: model.name.clone(),
+                        provider_id: provider_id.to_string(),
+                        provider_name: model.provider_name.clone(),
+                        responsibility,
+                        strategy,
+                        auto_selected: false,
+                    });
                 }
             }
         }
@@ -549,27 +520,15 @@ impl ModelSelector {
             }
         });
 
-        if let Some(best) = candidates.first() {
-            Some(ModelSelection {
-                model_id: best.id.clone(),
-                model_name: best.name.clone(),
-                provider_id: best.provider_id.clone(),
-                provider_name: best.provider_name.clone(),
-                responsibility,
-                strategy: SelectionStrategy::AutoSelected,
-                auto_selected: true,
-            })
-        } else {
-            None
-        }
-    }
-
-    /// Get all available models for a specific provider
-    pub fn get_available_models(&self, provider_id: &str) -> Vec<&ModelInfo> {
-        self.available_models
-            .get(provider_id)
-            .map(|models| models.iter().collect())
-            .unwrap_or_default()
+        candidates.first().map(|best| ModelSelection {
+            model_id: best.id.clone(),
+            model_name: best.name.clone(),
+            provider_id: best.provider_id.clone(),
+            provider_name: best.provider_name.clone(),
+            responsibility,
+            strategy: SelectionStrategy::AutoSelected,
+            auto_selected: true,
+        })
     }
 
     /// Get all available models across all providers
@@ -601,15 +560,16 @@ impl ModelSelector {
         self.deprecated_models.insert(model_id);
     }
 
-    /// Mark a model as invalid/unavailable
-    pub fn mark_invalid(&mut self, model_id: String) {
-        self.invalid_models.insert(model_id);
-    }
-
     /// Clear deprecated and invalid model lists
     pub fn clear_model_status(&mut self) {
         self.deprecated_models.clear();
         self.invalid_models.clear();
+    }
+}
+
+impl Default for ModelSelector {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -867,52 +827,6 @@ pub fn create_builtin_model_providers() -> Vec<BuiltInModelProvider> {
 // Helper functions for ProviderConfig and ProviderProfile
 // ---------------------------------------------------------------------------
 
-/// Extract model information from a provider profile
-pub fn model_info_from_profile(profile: &ProviderProfile) -> Vec<ModelInfo> {
-    let mut models = Vec::new();
-
-    // Add cloud model if configured
-    if let Some(ref model_id) = profile.config.cloud_model {
-        let provider_name = match profile.config.planner_type.as_str() {
-            "cloud_http" => {
-                if let Some(ref endpoint) = profile.config.cloud_endpoint {
-                    // Try to determine provider from endpoint
-                    if endpoint.contains("anthropic.com") || endpoint.contains("claude.ai") {
-                        "Anthropic"
-                    } else if endpoint.contains("openai.com") {
-                        "OpenAI"
-                    } else if endpoint.contains("google.com")
-                        || endpoint.contains("gemini.google.com")
-                    {
-                        "Google"
-                    } else if crate::providers::is_local_endpoint_url(endpoint) {
-                        "Local"
-                    } else {
-                        "Custom"
-                    }
-                } else {
-                    "Custom"
-                }
-            }
-            _ => "Local",
-        };
-
-        models.push(ModelInfo::new(
-            model_id.clone(),
-            model_id.clone(),
-            profile.id.clone(),
-            provider_name.to_string(),
-        ));
-    }
-
-    models
-}
-
-/// Get the effective model ID from a provider config
-pub fn get_effective_model_id(config: &ProviderConfig) -> Option<String> {
-    config.cloud_model.clone()
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -1104,7 +1018,7 @@ mod tests {
     #[test]
     fn test_builtin_model_providers() {
         let providers = create_builtin_model_providers();
-        assert!(providers.len() > 0);
+        assert!(!providers.is_empty());
 
         for provider in &providers {
             assert!(!provider.provider_id().is_empty());

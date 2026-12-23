@@ -1,0 +1,48 @@
+---
+name: Release
+
+# Push a tag such as v0.1.1 to build the Windows installer on GitHub and attach it to that release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and publish the installer
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Archify ${{ github.ref_name }}'
+          releaseBody: >-
+            Windows installer for 64-bit Windows 10 and 11. It includes WebView2, so it installs without internet.
+            It is not code-signed, so Windows SmartScreen may show "Windows protected your PC":
+            choose More info, then Run anyway.

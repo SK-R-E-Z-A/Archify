@@ -136,9 +136,3 @@ pub fn find_cli_preset(id: &str) -> Option<CliAgentPreset> {
         .into_iter()
         .find(|preset| preset.id == id)
 }
-
-pub fn find_local_model_preset(id: &str) -> Option<LocalModelPreset> {
-    local_model_presets()
-        .into_iter()
-        .find(|preset| preset.id == id)
-}

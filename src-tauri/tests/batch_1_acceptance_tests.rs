@@ -18,6 +18,9 @@
 //! 11. Duplicate execution prevention
 //! 12. Final reports contain evidence
 
+mod common;
+use crate::common::scratch_dir;
+
 use archify_lib::models::{
     ExecutorResult, ProviderConfigInput, ReviewerResponse, ReviewerVerdict, TaskState,
     VerificationResult, VerificationStatus,
@@ -38,12 +41,6 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 type SharedOrch = Arc<Mutex<Orchestrator>>;
-
-fn scratch_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("archify_p1_{tag}_{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).expect("failed to create scratch dir");
-    dir
-}
 
 async fn setup_orch(tag: &str) -> (SharedOrch, PathBuf) {
     let history_dir = scratch_dir(&format!("{tag}_hist"));
@@ -78,10 +75,11 @@ async fn wait_for_state(
     let interval = std::time::Duration::from_millis(50);
     while start.elapsed() < std::time::Duration::from_secs(timeout_secs) {
         let guard = orch.lock().await;
-        if let Some(t) = guard.current_task.as_ref() {
-            if t.id == task_id && t.state == expected {
-                return true;
-            }
+        if let Some(t) = guard.current_task.as_ref()
+            && t.id == task_id
+            && t.state == expected
+        {
+            return true;
         }
         drop(guard);
         tokio::time::sleep(interval).await;
@@ -202,7 +200,7 @@ async fn test_scenario_2_multi_step_task_completion() {
     let final_state = current_task(&orch).await.unwrap();
     assert_eq!(final_state.state, TaskState::Completed);
     assert!(
-        final_state.iterations.len() >= 1,
+        !final_state.iterations.is_empty(),
         "Should have iteration records"
     );
     let last_iter = &final_state.iterations[final_state.iterations.len() - 1];
@@ -262,7 +260,7 @@ async fn test_scenario_3_agent_returns_failure() {
     let final_state = current_task(&orch).await.unwrap();
     assert_eq!(final_state.state, TaskState::Failed);
     assert!(final_state.error.is_some());
-    assert!(final_state.iterations.len() >= 1);
+    assert!(!final_state.iterations.is_empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -489,7 +487,7 @@ async fn test_scenario_8_retry_exhaustion_stops_execution() {
     assert_eq!(final_state.state, TaskState::Failed);
     assert!(final_state.error.is_some());
     assert!(
-        final_state.iterations.len() >= 1,
+        !final_state.iterations.is_empty(),
         "Should have recorded iterations before failure"
     );
 }

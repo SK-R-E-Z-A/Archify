@@ -122,64 +122,63 @@ async fn real_agent_opencode_ollama_success() {
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(600) {
         let g = orch.lock().await;
-        if let Some(t) = g.current_task.as_ref() {
-            if t.id == task.id
-                && (t.state == archify_lib::models::TaskState::Completed
-                    || t.state == archify_lib::models::TaskState::Failed
-                    || t.state == archify_lib::models::TaskState::Cancelled)
-            {
-                terminal = true;
-                eprintln!("[real-e2e] TERMINAL state={:?}", t.state);
-                if t.state == archify_lib::models::TaskState::Failed {
-                    eprintln!("[real-e2e] error={:?}", t.error);
-                }
-                // Print changed files
-                if let Some(ch) = &t.task_level_changes {
-                    eprintln!("[real-e2e] changed_files={:?}", ch.all_paths());
-                }
-                // Print last iteration details
-                if let Some(last) = t.iterations.last() {
-                    if let Some(er) = &last.executor_result {
-                        eprintln!(
-                            "[real-e2e] exec exit={:?} timed_out={}",
-                            er.exit_code, er.timed_out
-                        );
-                        eprintln!(
-                            "[real-e2e] exec stdout (tail 500)={}",
-                            er.stdout
-                                .chars()
-                                .rev()
-                                .take(500)
-                                .collect::<String>()
-                                .chars()
-                                .rev()
-                                .collect::<String>()
-                        );
-                        eprintln!(
-                            "[real-e2e] exec stderr (tail 500)={}",
-                            er.stderr
-                                .chars()
-                                .rev()
-                                .take(500)
-                                .collect::<String>()
-                                .chars()
-                                .rev()
-                                .collect::<String>()
-                        );
-                    }
-                    if let Some(rr) = &last.reviewer_response {
-                        eprintln!(
-                            "[real-e2e] reviewer verdict={:?} findings={}",
-                            rr.verdict, rr.findings
-                        );
-                    }
+        if let Some(t) = g.current_task.as_ref()
+            && t.id == task.id
+            && (t.state == archify_lib::models::TaskState::Completed
+                || t.state == archify_lib::models::TaskState::Failed
+                || t.state == archify_lib::models::TaskState::Cancelled)
+        {
+            terminal = true;
+            eprintln!("[real-e2e] TERMINAL state={:?}", t.state);
+            if t.state == archify_lib::models::TaskState::Failed {
+                eprintln!("[real-e2e] error={:?}", t.error);
+            }
+            // Print changed files
+            if let Some(ch) = &t.task_level_changes {
+                eprintln!("[real-e2e] changed_files={:?}", ch.all_paths());
+            }
+            // Print last iteration details
+            if let Some(last) = t.iterations.last() {
+                if let Some(er) = &last.executor_result {
                     eprintln!(
-                        "[real-e2e] verification_results={:?}",
-                        last.verification_results
+                        "[real-e2e] exec exit={:?} timed_out={}",
+                        er.exit_code, er.timed_out
+                    );
+                    eprintln!(
+                        "[real-e2e] exec stdout (tail 500)={}",
+                        er.stdout
+                            .chars()
+                            .rev()
+                            .take(500)
+                            .collect::<String>()
+                            .chars()
+                            .rev()
+                            .collect::<String>()
+                    );
+                    eprintln!(
+                        "[real-e2e] exec stderr (tail 500)={}",
+                        er.stderr
+                            .chars()
+                            .rev()
+                            .take(500)
+                            .collect::<String>()
+                            .chars()
+                            .rev()
+                            .collect::<String>()
                     );
                 }
-                break;
+                if let Some(rr) = &last.reviewer_response {
+                    eprintln!(
+                        "[real-e2e] reviewer verdict={:?} findings={}",
+                        rr.verdict, rr.findings
+                    );
+                }
+                eprintln!(
+                    "[real-e2e] verification_results={:?}",
+                    last.verification_results
+                );
             }
+            break;
         }
         drop(g);
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -223,10 +222,7 @@ async fn real_agent_opencode_ollama_success() {
         "At least one verification should pass"
     );
     if let Some(rr) = &last_iter.reviewer_response {
-        assert_eq!(
-            rr.verdict,
-            archify_lib::models::ReviewerVerdict::Complete
-        );
+        assert_eq!(rr.verdict, archify_lib::models::ReviewerVerdict::Complete);
     }
 }
 
@@ -307,63 +303,62 @@ async fn real_agent_opencode_ollama_controlled_failure() {
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(600) {
         let g = orch.lock().await;
-        if let Some(t) = g.current_task.as_ref() {
-            if t.id == task.id
-                && (t.state == archify_lib::models::TaskState::Completed
-                    || t.state == archify_lib::models::TaskState::Failed
-                    || t.state == archify_lib::models::TaskState::Cancelled)
-            {
-                terminal = true;
-                eprintln!("[cf-e2e] TERMINAL state={:?}", t.state);
-                if t.state == archify_lib::models::TaskState::Failed {
-                    eprintln!("[cf-e2e] error={:?}", t.error);
-                }
-                if let Some(ch) = &t.task_level_changes {
-                    eprintln!("[cf-e2e] changed_files={:?}", ch.all_paths());
-                }
-                if let Some(last) = t.iterations.last() {
-                    if let Some(er) = &last.executor_result {
-                        eprintln!(
-                            "[cf-e2e] exec exit={:?} timed_out={}",
-                            er.exit_code, er.timed_out
-                        );
-                        eprintln!(
-                            "[cf-e2e] exec stdout (tail 300)={}",
-                            er.stdout
-                                .chars()
-                                .rev()
-                                .take(300)
-                                .collect::<String>()
-                                .chars()
-                                .rev()
-                                .collect::<String>()
-                        );
-                        eprintln!(
-                            "[cf-e2e] exec stderr (tail 300)={}",
-                            er.stderr
-                                .chars()
-                                .rev()
-                                .take(300)
-                                .collect::<String>()
-                                .chars()
-                                .rev()
-                                .collect::<String>()
-                        );
-                    }
-                    if let Some(rr) = &last.reviewer_response {
-                        eprintln!(
-                            "[cf-e2e] reviewer verdict={:?} findings={}",
-                            rr.verdict, rr.findings
-                        );
-                    }
-                    eprintln!(
-                        "[cf-e2e] verification_results={:?}",
-                        last.verification_results
-                    );
-                    eprintln!("[cf-e2e] iterations={}", t.iterations.len());
-                }
-                break;
+        if let Some(t) = g.current_task.as_ref()
+            && t.id == task.id
+            && (t.state == archify_lib::models::TaskState::Completed
+                || t.state == archify_lib::models::TaskState::Failed
+                || t.state == archify_lib::models::TaskState::Cancelled)
+        {
+            terminal = true;
+            eprintln!("[cf-e2e] TERMINAL state={:?}", t.state);
+            if t.state == archify_lib::models::TaskState::Failed {
+                eprintln!("[cf-e2e] error={:?}", t.error);
             }
+            if let Some(ch) = &t.task_level_changes {
+                eprintln!("[cf-e2e] changed_files={:?}", ch.all_paths());
+            }
+            if let Some(last) = t.iterations.last() {
+                if let Some(er) = &last.executor_result {
+                    eprintln!(
+                        "[cf-e2e] exec exit={:?} timed_out={}",
+                        er.exit_code, er.timed_out
+                    );
+                    eprintln!(
+                        "[cf-e2e] exec stdout (tail 300)={}",
+                        er.stdout
+                            .chars()
+                            .rev()
+                            .take(300)
+                            .collect::<String>()
+                            .chars()
+                            .rev()
+                            .collect::<String>()
+                    );
+                    eprintln!(
+                        "[cf-e2e] exec stderr (tail 300)={}",
+                        er.stderr
+                            .chars()
+                            .rev()
+                            .take(300)
+                            .collect::<String>()
+                            .chars()
+                            .rev()
+                            .collect::<String>()
+                    );
+                }
+                if let Some(rr) = &last.reviewer_response {
+                    eprintln!(
+                        "[cf-e2e] reviewer verdict={:?} findings={}",
+                        rr.verdict, rr.findings
+                    );
+                }
+                eprintln!(
+                    "[cf-e2e] verification_results={:?}",
+                    last.verification_results
+                );
+                eprintln!("[cf-e2e] iterations={}", t.iterations.len());
+            }
+            break;
         }
         drop(g);
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;

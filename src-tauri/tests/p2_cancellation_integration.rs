@@ -9,6 +9,9 @@
 //! All tests use real Windows processes through `run_process` and/or the
 //! orchestrator's `cancel_task` path.
 
+mod common;
+use crate::common::scratch_dir;
+
 use archify_lib::models::{ProviderConfigInput, TaskState};
 use archify_lib::monitoring::{EventContext, MonitoringHub};
 use archify_lib::orchestrator::{
@@ -22,19 +25,6 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, watch};
 
 type SharedOrch = Arc<Mutex<Orchestrator>>;
-
-fn scratch_dir(tag: &str) -> PathBuf {
-    // Prefer the workspace TEMP/TMP if available (configured for test runs),
-    // otherwise fall back to the OS temp directory.
-    let base = std::env::var_os("TEMP")
-        .or_else(|| std::env::var_os("TMP"))
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    let dir = base.join(format!("archify_p2_{tag}_{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir)
-        .unwrap_or_else(|e| panic!("failed to create scratch dir {dir:?}: {e}"));
-    dir
-}
 
 async fn setup_orch(tag: &str) -> (SharedOrch, PathBuf) {
     let history_dir = scratch_dir(&format!("{tag}_hist"));
@@ -63,10 +53,11 @@ async fn wait_for_state(
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(timeout_secs) {
         let guard = orch.lock().await;
-        if let Some(t) = guard.current_task.as_ref() {
-            if t.id == task_id && t.state == expected {
-                return true;
-            }
+        if let Some(t) = guard.current_task.as_ref()
+            && t.id == task_id
+            && t.state == expected
+        {
+            return true;
         }
         drop(guard);
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -78,7 +69,7 @@ async fn wait_for_state(
 /// result and elapsed time. Cancellation is triggered from the test task
 /// while `run_process` polls the watch receiver inside its own select loop.
 async fn run_and_cancel(args: &[&str], cancel_after_ms: u64) -> (String, Duration) {
-    let mut cmd = Command::new("cmd");
+    let mut cmd = Command::new(if cfg!(windows) { "cmd" } else { "sh" });
     cmd.args(args);
     let (tx, rx) = watch::channel(false);
     let start = Instant::now();
@@ -117,7 +108,12 @@ fn assert_cancelled_fast(result: &str, elapsed: Duration) {
 
 #[tokio::test]
 async fn p2_cancel_active_cli_process() {
-    let (err, elapsed) = run_and_cancel(&["/C", "ping -n 30 127.0.0.1 >nul"], 1500).await;
+    let args = if cfg!(windows) {
+        vec!["/C", "ping -n 30 127.0.0.1 >nul"]
+    } else {
+        vec!["-c", "sleep 30"]
+    };
+    let (err, elapsed) = run_and_cancel(&args, 1500).await;
     assert_cancelled_fast(&err, elapsed);
 }
 
@@ -163,11 +159,15 @@ async fn p2_cancel_idempotency_and_state_persistence() {
 #[tokio::test]
 async fn p2_process_tree_termination() {
     // A process that launches a nested child process.
-    let mut cmd = Command::new("cmd");
-    cmd.args([
-        "/C",
-        "start /b cmd /c ping -n 30 127.0.0.1 >nul & ping -n 30 127.0.0.1 >nul",
-    ]);
+    let mut cmd = Command::new(if cfg!(windows) { "cmd" } else { "sh" });
+    if cfg!(windows) {
+        cmd.args([
+            "/C",
+            "start /b cmd /c ping -n 30 127.0.0.1 >nul & ping -n 30 127.0.0.1 >nul",
+        ]);
+    } else {
+        cmd.args(["-c", "sh -c 'sleep 30' & sleep 30"]);
+    }
     let (tx, rx) = watch::channel(false);
     let start = Instant::now();
     let handle = tokio::spawn(async move {
@@ -189,11 +189,15 @@ async fn p2_process_tree_termination() {
 #[tokio::test]
 async fn p2_cancel_during_stdout_capture() {
     // Produce stdout slowly via ping (about 1 second per iteration).
-    let mut cmd = Command::new("cmd");
-    cmd.args([
-        "/C",
-        "for /L %i in (1,1,30) do (echo line_%i & ping -n 2 127.0.0.1 >nul)",
-    ]);
+    let mut cmd = Command::new(if cfg!(windows) { "cmd" } else { "sh" });
+    if cfg!(windows) {
+        cmd.args([
+            "/C",
+            "for /L %i in (1,1,30) do (echo line_%i & ping -n 2 127.0.0.1 >nul)",
+        ]);
+    } else {
+        cmd.args(["-c", "for i in $(seq 1 30); do echo line_$i; sleep 1; done"]);
+    }
     let (tx, rx) = watch::channel(false);
     let start = Instant::now();
     let handle = tokio::spawn(async move {
@@ -214,11 +218,18 @@ async fn p2_cancel_during_stdout_capture() {
 #[tokio::test]
 async fn p2_cancel_during_stderr_capture() {
     // Produce stderr slowly via ping (about 1 second per iteration).
-    let mut cmd = Command::new("cmd");
-    cmd.args([
-        "/C",
-        "for /L %i in (1,1,30) do (echo line_%i 1>&2 & ping -n 2 127.0.0.1 >nul)",
-    ]);
+    let mut cmd = Command::new(if cfg!(windows) { "cmd" } else { "sh" });
+    if cfg!(windows) {
+        cmd.args([
+            "/C",
+            "for /L %i in (1,1,30) do (echo line_%i 1>&2 & ping -n 2 127.0.0.1 >nul)",
+        ]);
+    } else {
+        cmd.args([
+            "-c",
+            "for i in $(seq 1 30); do echo line_$i 1>&2; sleep 1; done",
+        ]);
+    }
     let (tx, rx) = watch::channel(false);
     let start = Instant::now();
     let handle = tokio::spawn(async move {
@@ -342,7 +353,12 @@ async fn p2_cancel_during_retry_cycle() {
 
 #[tokio::test]
 async fn p2_cancel_during_long_running_process() {
-    let (err, elapsed) = run_and_cancel(&["/C", "ping -n 30 127.0.0.1 >nul"], 1500).await;
+    let args = if cfg!(windows) {
+        vec!["/C", "ping -n 30 127.0.0.1 >nul"]
+    } else {
+        vec!["-c", "sleep 30"]
+    };
+    let (err, elapsed) = run_and_cancel(&args, 1500).await;
     assert_cancelled_fast(&err, elapsed);
 }
 

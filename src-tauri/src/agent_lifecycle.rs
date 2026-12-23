@@ -100,7 +100,6 @@ pub struct AgentLifecycleTracker {
     last_heartbeat_at: Instant,
 
     /// Monotonic event sequence, used by consumers to order events.
-    event_seq: AtomicU32,
 
     /// Canceled flag from the orchestrator's cancellation channel.
     /// When set, the tracker will transition to Cancelled on the next cycle.
@@ -127,7 +126,6 @@ impl AgentLifecycleTracker {
             state: ProcessState::Idle,
             last_output_at: Instant::now(),
             last_heartbeat_at: Instant::now(),
-            event_seq: AtomicU32::new(0),
             cancel_rx: None,
             start_time: None,
             last_output_len: AtomicU32::new(0),
@@ -203,11 +201,11 @@ impl AgentLifecycleTracker {
     /// Transition the process to a terminal state based on cancellation.
     /// Returns the new event if a transition occurred.
     pub fn check_cancellation(&mut self) -> Option<LifecycleEvent> {
-        if let Some(ref mut rx) = self.cancel_rx {
-            if *rx.borrow_and_update() {
-                self.state = ProcessState::Cancelled;
-                return Some(self.emit_event(LifecycleEventType::ProcessCancelled));
-            }
+        if let Some(ref mut rx) = self.cancel_rx
+            && *rx.borrow_and_update()
+        {
+            self.state = ProcessState::Cancelled;
+            return Some(self.emit_event(LifecycleEventType::ProcessCancelled));
         }
         None
     }
@@ -238,11 +236,6 @@ impl AgentLifecycleTracker {
         &self.state
     }
 
-    /// Get the monotonic event sequence number assigned to the next event.
-    pub fn next_event_seq(&self) -> u32 {
-        self.event_seq.fetch_add(1, Ordering::Relaxed)
-    }
-
     /// Core event emission: increments the sequence and returns the event.
     fn emit_event(&self, event_type: LifecycleEventType) -> LifecycleEvent {
         let exit_code = match &event_type {
@@ -256,82 +249,6 @@ impl AgentLifecycleTracker {
             exit_code,
         }
     }
-}
-
-/// Supervise an executor process lifecycle, bridging the gap between the raw
-/// `run_process` output and the AgentLifecycleTracker events.
-///
-/// This function wraps the executor's `execute` lifecycle, capturing start,
-/// running, completion, cancellation, timeout, and stall conditions, and
-/// emitting `LifecycleEvent` values that consumers can listen to.
-pub async fn supervise_process_lifecycle<F, Fut, T>(
-    mut tracker: AgentLifecycleTracker,
-    process_factory: F,
-    cancel_rx: watch::Receiver<bool>,
-) -> (AgentLifecycleTracker, Vec<LifecycleEvent>)
-where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = Result<T, String>> + Unpin,
-{
-    let mut events = Vec::new();
-
-    // Mark process start
-    let start_event = tracker.record_start();
-    events.push(start_event);
-
-    // Race: check cancellation before we even begin
-    if *cancel_rx.borrow() {
-        // Already cancelled — mark as cancelled and return
-        let cancel_event = tracker.check_cancellation();
-        if let Some(c) = cancel_event {
-            events.push(c);
-        }
-        return (tracker, events);
-    }
-
-    let mut process_future = process_factory();
-    let mut cancel_rx_borrow = cancel_rx.clone();
-
-    // Tokio select: wait for process completion OR cancellation
-    tokio::select! {
-        res = &mut process_future => {
-            match res {
-                Ok(_result) => {
-                    // Process completed successfully
-                    let completed_event = tracker.record_completed(None);
-                    events.push(completed_event);
-                }
-                Err(err) => {
-                    // Process failed
-                    let failed_event = tracker.record_failed(err);
-                    events.push(failed_event);
-                }
-            }
-        }
-        _ = cancel_rx_borrow.changed() => {
-            // Cancellation requested
-            let cancel_event = tracker.check_cancellation();
-            if let Some(c) = cancel_event {
-                events.push(c);
-            }
-            // After cancellation, the process future may still resolve; ignore it.
-        }
-    }
-
-    // Post-loop: check for stall if still running
-    // (This handles the case where the process exited cleanly but we want
-    // to ensure no stall was missed — in practice the state will already
-    // be Completed/Cancelled/Failed.)
-    let stall_event = tracker.check_stall();
-    if let Some(s) = stall_event {
-        events.push(s);
-    }
-
-    let heartbeat_events: Vec<LifecycleEvent> = tracker.maybe_heartbeat().into_iter().collect(); // simplified — real impl would stream heartbeats
-
-    events.extend(heartbeat_events);
-
-    (tracker, events)
 }
 
 #[cfg(test)]

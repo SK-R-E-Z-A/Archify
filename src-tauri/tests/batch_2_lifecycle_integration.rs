@@ -11,23 +11,15 @@
 //! - Planning-stage cancellation
 //! - Persistence round-trip via `read_task_history`
 
+mod common;
+use crate::common::scratch_dir;
+
 use archify_lib::models::TaskState;
 use archify_lib::orchestrator::TaskCreationOptions;
 use archify_lib::orchestrator::{Orchestrator, create_task, reject_plan};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::Mutex;
-
-fn scratch_dir(tag: &str) -> PathBuf {
-    let dir = tempfile::Builder::new()
-        .prefix(&format!("archify_b2_{tag}_"))
-        .tempdir()
-        .expect("scratch temp dir");
-    let path = dir.path().to_path_buf();
-    std::mem::forget(dir); // keep path alive past the guard
-    path
-}
 
 async fn new_orch(tag: &str) -> (SharedOrch, TempDirs) {
     let dirs = TempDirs::new(tag);

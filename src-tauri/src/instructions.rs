@@ -8,9 +8,10 @@ use uuid::Uuid;
 pub const MAX_INSTRUCTION_CHARS: usize = 64 * 1024;
 pub const MAX_APPLIED_INSTRUCTION_CHARS: usize = 24 * 1024;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum InstructionScope {
+    #[default]
     Global,
     Project,
     /// Scoped to a single coding agent/provider (or a small set of agents).
@@ -20,25 +21,14 @@ pub enum InstructionScope {
     Task,
 }
 
-impl Default for InstructionScope {
-    fn default() -> Self {
-        Self::Global
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum InstructionFormat {
+    #[default]
     Markdown,
     PlainText,
     /// A discovered file in the project (read-only reference; not managed/deletable here).
     DiscoveredFile,
-}
-
-impl Default for InstructionFormat {
-    fn default() -> Self {
-        Self::Markdown
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -357,10 +347,10 @@ pub fn upsert_instruction(
                 rec.project_id = None;
             }
         }
-        if let Some(f) = input.format {
-            if f != InstructionFormat::DiscoveredFile {
-                rec.format = f;
-            }
+        if let Some(f) = input.format
+            && f != InstructionFormat::DiscoveredFile
+        {
+            rec.format = f;
         }
         if let Some(e) = input.enabled {
             rec.enabled = e;
@@ -628,10 +618,10 @@ pub fn resolve_instructions(
         .filter(|r| match r.scope {
             InstructionScope::Global => true,
             InstructionScope::Project => {
-                if let (Some(pr), Some(root)) = (r.project_root.as_deref(), project_root) {
-                    if roots_match(pr, root) {
-                        return true;
-                    }
+                if let (Some(pr), Some(root)) = (r.project_root.as_deref(), project_root)
+                    && roots_match(pr, root)
+                {
+                    return true;
                 }
                 if let (Some(rpid), Some(pid)) = (r.project_id.as_deref(), project_id) {
                     return rpid == pid;
@@ -813,7 +803,11 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let d = std::env::temp_dir().join(format!(
+        let base = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("target")
+            .join("scratch");
+        let d = base.join(format!(
             "archify_instr_{}_{}_{}",
             label,
             std::process::id(),
@@ -1060,7 +1054,10 @@ mod tests {
         let dir = temp_dir("scope_change");
         let project = dir.join("proj");
         fs::create_dir_all(&project).unwrap();
-        let root = project.to_string_lossy().to_string();
+        let root = dunce::canonicalize(&project)
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
         let mut store = InstructionStoreFile::default();
         let rec = upsert_instruction(
             &mut store,

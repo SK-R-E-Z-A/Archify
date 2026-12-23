@@ -405,7 +405,7 @@ mod adapter_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_support::scratch_root().join(format!(
             "archify_adapter_{}_{}_{}",
             label,
             std::process::id(),

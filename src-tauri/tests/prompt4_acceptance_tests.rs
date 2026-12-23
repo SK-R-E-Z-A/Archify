@@ -1,8 +1,8 @@
-use archify_lib::models::{
-    ActivityFilter, ActivityRecord, NotificationFilter, NotificationRecord,
-};
+mod common;
+
+use crate::common::tempdir;
+use archify_lib::models::{ActivityFilter, ActivityRecord, NotificationFilter, NotificationRecord};
 use archify_lib::workspace::Workspace;
-use tempfile::tempdir;
 
 #[tokio::test]
 async fn test_notifications_lifecycle_and_dedup() {

@@ -1,0 +1,198 @@
+/* Activity panel: a day-grouped timeline of what Archify recorded. Tokens only (both themes). */
+
+.af-modal {
+  width: min(820px, 100%);
+  height: min(86vh, 900px);
+}
+
+.af-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.af-title > svg { color: var(--accent-text); }
+
+.af-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* ---- Filters ---- */
+.af-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.af-search {
+  position: relative;
+  display: flex;
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+.af-search > svg {
+  position: absolute;
+  top: 50%;
+  left: var(--space-3);
+  transform: translateY(-50%);
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+.af-search > input {
+  width: 100%;
+  padding-left: calc(var(--space-3) + 20px);
+  font-size: var(--text-base);
+}
+.af-project {
+  flex: 0 1 180px;
+  min-width: 0;
+  font-size: var(--text-base);
+}
+
+/* ---- Timeline ---- */
+.af-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-5) var(--space-5);
+}
+.af-error { align-items: center; margin-top: var(--space-3); }
+.af-error > span { flex: 1; }
+
+.af-group { margin-top: var(--space-2); }
+.af-day {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-2) 0;
+  background: var(--bg-panel);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.af-list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The rail that joins the event icons of one day. */
+.af-list::before {
+  content: "";
+  position: absolute;
+  top: var(--space-4);
+  bottom: var(--space-4);
+  left: calc(var(--space-2) + 14px);
+  width: 1px;
+  background: var(--border-default);
+}
+
+.af-row {
+  --press-scale: 0.995;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  color: inherit;
+  text-align: left;
+}
+button.af-row:hover { background: var(--surface-2); }
+
+.af-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+  /* Opaque base under the tone tint so the rail does not show through. */
+  background: linear-gradient(var(--tone-bg, var(--info-soft)), var(--tone-bg, var(--info-soft))), var(--bg-panel);
+  color: var(--tone-fg, var(--text-secondary));
+  border-color: var(--tone-border, var(--border-default));
+}
+.af-tone-accent { --tone-bg: var(--accent-soft); --tone-fg: var(--accent-text); --tone-border: var(--accent-border); }
+.af-tone-highlight { --tone-bg: var(--highlight-soft); --tone-fg: var(--highlight); --tone-border: var(--highlight-border); }
+.af-tone-success { --tone-bg: var(--success-soft); --tone-fg: var(--success); --tone-border: transparent; }
+.af-tone-warning { --tone-bg: var(--warning-soft); --tone-fg: var(--warning); --tone-border: transparent; }
+.af-tone-danger { --tone-bg: var(--danger-soft); --tone-fg: var(--danger); --tone-border: var(--danger-border); }
+
+.af-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.af-event {
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+.af-summary {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+.af-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+.af-meta:empty { display: none; }
+.af-task { max-width: 36ch; }
+
+.af-side {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-top: 2px;
+}
+.af-time {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.af-open {
+  color: var(--text-tertiary);
+  opacity: 0;
+  transform: translateX(-2px);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+button.af-row:hover .af-open,
+button.af-row:focus-visible .af-open { opacity: 1; transform: none; }
+
+/* ---- Loading ---- */
+.af-skeletons {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+}
+.af-skeleton-row {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
+}
+.af-skeleton-dot { width: 28px; height: 28px; border-radius: 50%; }
+.af-skeleton-line { height: 32px; }
+
+.af-footer {
+  justify-content: space-between;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}

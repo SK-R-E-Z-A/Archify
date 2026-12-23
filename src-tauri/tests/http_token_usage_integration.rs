@@ -1,3 +1,5 @@
+mod common;
+
 use archify_lib::models::{ExecutorResult, Plan, VerificationResult};
 use archify_lib::providers::PlannerReviewer;
 use archify_lib::providers::cloud_http::CloudHttpPlannerReviewer;
@@ -91,7 +93,7 @@ fn openai_reply(content: &str, usage: Option<serde_json::Value>, id: &str) -> St
 
 #[tokio::test]
 async fn chat_response_records_usage_attributed_and_persisted() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let response = openai_reply(
         "chat answer",
@@ -110,6 +112,7 @@ async fn chat_response_records_usage_attributed_and_persisted() {
         .unwrap();
     assert_eq!(result, "chat answer");
 
+    assert!(mock.await.unwrap()[0].contains("POST /v1/chat/completions"));
     let guard = tracker.lock().unwrap();
     let records = guard.get_all_records();
     assert_eq!(records.len(), 1);
@@ -133,12 +136,11 @@ async fn chat_response_records_usage_attributed_and_persisted() {
         Some("10")
     );
     assert!(dir.path().join("usage.json").exists());
-    assert!(mock.await.unwrap()[0].contains("POST /v1/chat/completions"));
 }
 
 #[tokio::test]
 async fn planning_response_records_usage_once_with_plan_attribution() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let plan = serde_json::json!({
         "summary": "Implement feature",
@@ -156,6 +158,7 @@ async fn planning_response_records_usage_once_with_plan_attribution() {
     let plan_result = client.plan("implement", ".", "context").await.unwrap();
     assert_eq!(plan_result.summary, "Implement feature");
 
+    assert!(mock.await.unwrap()[0].contains("\"temperature\":0.2"));
     let guard = tracker.lock().unwrap();
     assert_eq!(guard.count(), 1);
     let record = &guard.get_all_records()[0];
@@ -164,12 +167,11 @@ async fn planning_response_records_usage_once_with_plan_attribution() {
     assert_eq!(record.usage.total_tokens, Some(40));
     assert_eq!(record.operation_type, "plan");
     assert_eq!(record.context.model_id.as_deref(), Some("reported-model"));
-    assert!(mock.await.unwrap()[0].contains("\"temperature\":0.2"));
 }
 
 #[tokio::test]
 async fn partial_usage_records_only_reported_counts_without_inventing_totals() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let response = openai_reply(
         "partial",
@@ -182,6 +184,7 @@ async fn partial_usage_records_only_reported_counts_without_inventing_totals() {
         .await
         .unwrap();
 
+    assert_eq!(mock.await.unwrap().len(), 1);
     let guard = tracker.lock().unwrap();
     let record = &guard.get_all_records()[0];
     assert_eq!(record.usage.input_tokens, Some(17));
@@ -195,12 +198,11 @@ async fn partial_usage_records_only_reported_counts_without_inventing_totals() {
             .map(String::as_str),
         Some("partial")
     );
-    assert_eq!(mock.await.unwrap().len(), 1);
 }
 
 #[tokio::test]
 async fn review_response_records_usage_with_review_attribution() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let review = serde_json::json!({
         "verdict": "complete",
@@ -243,6 +245,7 @@ async fn review_response_records_usage_with_review_attribution() {
         .unwrap();
     assert_eq!(review_result.findings, "Criteria are met");
 
+    assert!(mock.await.unwrap()[0].contains("\"temperature\":0.1"));
     let guard = tracker.lock().unwrap();
     assert_eq!(guard.count(), 1);
     let record = &guard.get_all_records()[0];
@@ -251,12 +254,11 @@ async fn review_response_records_usage_with_review_attribution() {
     assert_eq!(record.usage.total_tokens, Some(33));
     assert_eq!(record.operation_type, "review");
     assert_eq!(record.context.provider_id.as_deref(), Some("provider-1"));
-    assert!(mock.await.unwrap()[0].contains("\"temperature\":0.1"));
 }
 
 #[tokio::test]
 async fn missing_usage_records_unknown_counts_and_failed_api_does_not_record() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let missing_usage = openai_reply("no usage", None, "missing-usage-response");
     let (endpoint, mock) = mock_openai_response(missing_usage, "200 OK", 1).await;
@@ -275,17 +277,18 @@ async fn missing_usage_records_unknown_counts_and_failed_api_does_not_record() {
             .is_err()
     );
 
-    let guard = tracker.lock().unwrap();
-    assert_eq!(guard.count(), 1);
-    let record = &guard.get_all_records()[0];
-    assert!(record.usage.tokens_unknown);
-    assert_eq!(record.usage.input_tokens, None);
-    assert_eq!(record.usage.output_tokens, None);
-    assert_eq!(record.usage.total_tokens, None);
-    assert_eq!(guard.get_stats().unknown_request_count, 1);
     assert_eq!(mock.await.unwrap().len(), 1);
     assert_eq!(failed_mock.await.unwrap().len(), 1);
-    drop(guard);
+    {
+        let guard = tracker.lock().unwrap();
+        assert_eq!(guard.count(), 1);
+        let record = &guard.get_all_records()[0];
+        assert!(record.usage.tokens_unknown);
+        assert_eq!(record.usage.input_tokens, None);
+        assert_eq!(record.usage.output_tokens, None);
+        assert_eq!(record.usage.total_tokens, None);
+        assert_eq!(guard.get_stats().unknown_request_count, 1);
+    }
 
     let api_error = serde_json::json!({
         "id": "api-error-response",
@@ -305,7 +308,7 @@ async fn missing_usage_records_unknown_counts_and_failed_api_does_not_record() {
 
 #[tokio::test]
 async fn response_id_dedup_prevents_duplicate_accounting_and_preserves_cache_semantics() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::common::tempdir().unwrap();
     let tracker = tracker(dir.path());
     let anthropic_usage = serde_json::json!({
         "input_tokens": 40,
@@ -323,6 +326,7 @@ async fn response_id_dedup_prevents_duplicate_accounting_and_preserves_cache_sem
             .unwrap();
     }
 
+    assert_eq!(mock.await.unwrap().len(), 2);
     let guard = tracker.lock().unwrap();
     assert_eq!(guard.count(), 1);
     let record = &guard.get_all_records()[0];
@@ -346,8 +350,6 @@ async fn response_id_dedup_prevents_duplicate_accounting_and_preserves_cache_sem
         Some("20")
     );
     assert_eq!(guard.get_stats().request_count, 1);
-    assert_eq!(mock.await.unwrap().len(), 2);
-    drop(guard);
 
     let mut reloaded = TokenUsageTracker::new(dir.path().join("usage.json"));
     reloaded.load().unwrap();

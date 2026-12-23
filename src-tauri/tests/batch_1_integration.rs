@@ -11,13 +11,13 @@
 // MODEL SELECTION INTEGRATION TESTS
 // ============================================================================
 
+mod common;
+
 #[cfg(test)]
 mod model_selection_integration {
     use archify_lib::model_selection::{
-        AiResponsibility, ModelCapability, ModelInfo, ModelPreferences, ModelSelector,
-        ResponsibilityModelPreference,
+        AiResponsibility, ModelCapability, ModelInfo, ModelSelector, ResponsibilityModelPreference,
     };
-    use std::collections::{HashMap, HashSet};
 
     /// Test that global preference resolution works through public interfaces
     #[tokio::test]
@@ -205,10 +205,10 @@ mod model_selection_integration {
 
 #[cfg(test)]
 mod token_usage_integration {
+    use crate::common::tempdir;
     use archify_lib::token_usage::{
-        TokenUsage, TokenUsageExtractor, TokenUsageStats, TokenUsageTracker, UsageContext,
+        TokenUsage, TokenUsageExtractor, TokenUsageTracker, UsageContext,
     };
-    use tempfile::tempdir;
 
     /// Test realistic provider response usage extraction (Anthropic format)
     #[tokio::test]
@@ -446,7 +446,7 @@ mod token_usage_integration {
             "other_field": "ignored"
         });
 
-        let (input, output, total) = TokenUsageExtractor::extract_from_json(
+        let (input, output, _total) = TokenUsageExtractor::extract_from_json(
             serde_json::to_string(&generic_response).unwrap().as_str(),
         );
 
@@ -480,9 +480,9 @@ mod token_usage_integration {
 
 #[cfg(test)]
 mod batch_1_module_integration {
+    use crate::common::tempdir;
     use archify_lib::model_selection::AiResponsibility;
     use archify_lib::workspace::Workspace;
-    use tempfile::tempdir;
 
     /// Test that Batch 1 components are accessible through workspace
     #[tokio::test]

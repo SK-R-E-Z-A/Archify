@@ -99,7 +99,7 @@ describe("Model preferences and token usage UI", () => {
 
   it("loads token usage from backend and distinguishes unknown/missing values", async () => {
     render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
     fireEvent.click(screen.getByTitle("Token Usage"));
     expect(await screen.findByText("Token Usage & Analytics")).toBeInTheDocument();
     expect((await screen.findAllByText("150")).length).toBeGreaterThan(0);
@@ -113,7 +113,7 @@ describe("Model preferences and token usage UI", () => {
   it("shows token usage load errors and supports backend-confirmed clear", async () => {
     setup({ get_token_usage_stats: () => { throw new Error("usage boom"); } });
     render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
     fireEvent.click(screen.getByTitle("Token Usage"));
     expect(await screen.findByRole("alert")).toHaveTextContent("usage boom");
 
@@ -135,7 +135,7 @@ describe("Model preferences and token usage UI", () => {
       },
     });
     render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
     fireEvent.click(screen.getByRole("button", { name: /^Models$/i }));
     expect(await screen.findByText("Model Preferences")).toBeInTheDocument();
     expect(await screen.findByText(/backend selection preview/i)).toBeInTheDocument();
@@ -154,7 +154,7 @@ describe("Model preferences and token usage UI", () => {
   it("shows model preference load/save errors without implying execution", async () => {
     setup({ get_model_preferences: () => { throw new Error("prefs boom"); } });
     render(<App />);
-    await screen.findByText("Alpha");
+    await screen.findAllByText("Alpha");
     fireEvent.click(screen.getByRole("button", { name: /^Models$/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("prefs boom");
     expect(screen.queryByText(/now using/i)).not.toBeInTheDocument();

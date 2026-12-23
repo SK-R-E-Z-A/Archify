@@ -9,10 +9,10 @@
 //! - Unknown token counts (when provider doesn't report)
 //! - Avoiding double-counting of retries
 
-use crate::models::{CliTokenUsage, ProviderConfig, TaskRecord};
+use crate::models::{CliTokenUsage, TaskRecord};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -149,11 +149,6 @@ impl TokenUsage {
         self.total_tokens.unwrap_or(0)
     }
 
-    /// Check if this usage has known token counts
-    pub fn has_known_counts(&self) -> bool {
-        !self.tokens_unknown && self.total_tokens.is_some()
-    }
-
     /// Add another token usage to this one
     pub fn add(&mut self, other: &TokenUsage) {
         if let Some(other_input) = other.input_tokens {
@@ -242,22 +237,6 @@ impl UsageContext {
             project_name: None,
             task_id: Some(task.id.clone()),
             session_id: task.source_session_id.clone(),
-            responsibility: None,
-            metadata: HashMap::new(),
-        }
-    }
-
-    /// Create context from provider config
-    pub fn from_provider_config(config: &ProviderConfig) -> Self {
-        Self {
-            provider_id: None,
-            provider_name: None,
-            model_id: config.cloud_model.clone(),
-            model_name: None,
-            project_id: None,
-            project_name: None,
-            task_id: None,
-            session_id: None,
             responsibility: None,
             metadata: HashMap::new(),
         }
@@ -379,22 +358,22 @@ pub struct TokenUsageStats {
     pub unknown_request_count: u64,
     /// Usage by provider
     #[serde(default)]
-    pub by_provider: HashMap<String, ProviderUsageStats>,
+    pub by_provider: HashMap<String, UsageBucket>,
     /// Usage by model
     #[serde(default)]
-    pub by_model: HashMap<String, ModelUsageStats>,
+    pub by_model: HashMap<String, UsageBucket>,
     /// Usage by project
     #[serde(default)]
-    pub by_project: HashMap<String, ProjectUsageStats>,
+    pub by_project: HashMap<String, UsageBucket>,
     /// Usage by task
     #[serde(default)]
-    pub by_task: HashMap<String, TaskUsageStats>,
+    pub by_task: HashMap<String, UsageBucket>,
     /// Usage by responsibility
     #[serde(default)]
-    pub by_responsibility: HashMap<String, ResponsibilityUsageStats>,
+    pub by_responsibility: HashMap<String, UsageBucket>,
     /// Usage over time (by date)
     #[serde(default)]
-    pub by_date: HashMap<String, DateUsageStats>,
+    pub by_date: HashMap<String, UsageBucket>,
 }
 
 impl TokenUsageStats {
@@ -459,36 +438,6 @@ impl TokenUsageStats {
         }
     }
 
-    /// Remove a token usage record from the stats
-    pub fn remove_record(&mut self, record: &TokenUsageRecord) {
-        let effective_usage = record.effective_usage();
-        self.total_input_tokens = self
-            .total_input_tokens
-            .saturating_sub(effective_usage.input_tokens_or_zero());
-        self.total_output_tokens = self
-            .total_output_tokens
-            .saturating_sub(effective_usage.output_tokens_or_zero());
-        self.total_tokens = self
-            .total_tokens
-            .saturating_sub(effective_usage.total_tokens_or_zero());
-        if self.request_count > 0 {
-            self.request_count -= 1;
-        }
-        if record.usage.tokens_unknown && self.unknown_request_count > 0 {
-            self.unknown_request_count -= 1;
-        }
-        // By provider
-        if let Some(provider_id) = &record.context.provider_id {
-            if let Some(entry) = self.by_provider.get_mut(provider_id) {
-                entry.subtract_usage(&effective_usage);
-                if entry.request_count > 0 {
-                    entry.request_count -= 1;
-                }
-            }
-        }
-        // Similar for other dimensions...
-    }
-
     /// Merge another stats object into this one
     pub fn merge(&mut self, other: &TokenUsageStats) {
         self.total_input_tokens += other.total_input_tokens;
@@ -523,9 +472,9 @@ impl TokenUsageStats {
     }
 }
 
-/// Usage stats for a provider
+/// Token totals for one grouping: provider, model, project, task, responsibility or date.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
-pub struct ProviderUsageStats {
+pub struct UsageBucket {
     #[serde(default)]
     pub input_tokens: u64,
     #[serde(default)]
@@ -536,7 +485,7 @@ pub struct ProviderUsageStats {
     pub request_count: u64,
 }
 
-impl ProviderUsageStats {
+impl UsageBucket {
     pub fn add_usage(&mut self, usage: &TokenUsage) {
         self.input_tokens += usage.input_tokens_or_zero();
         self.output_tokens += usage.output_tokens_or_zero();
@@ -553,209 +502,7 @@ impl ProviderUsageStats {
             .total_tokens
             .saturating_sub(usage.total_tokens_or_zero());
     }
-    pub fn merge(&mut self, other: &ProviderUsageStats) {
-        self.input_tokens += other.input_tokens;
-        self.output_tokens += other.output_tokens;
-        self.total_tokens += other.total_tokens;
-        self.request_count += other.request_count;
-    }
-}
-
-/// Usage stats for a model
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
-pub struct ModelUsageStats {
-    #[serde(default)]
-    pub input_tokens: u64,
-    #[serde(default)]
-    pub output_tokens: u64,
-    #[serde(default)]
-    pub total_tokens: u64,
-    #[serde(default)]
-    pub request_count: u64,
-}
-
-impl ModelUsageStats {
-    pub fn add_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens += usage.input_tokens_or_zero();
-        self.output_tokens += usage.output_tokens_or_zero();
-        self.total_tokens += usage.total_tokens_or_zero();
-    }
-    pub fn subtract_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens = self
-            .input_tokens
-            .saturating_sub(usage.input_tokens_or_zero());
-        self.output_tokens = self
-            .output_tokens
-            .saturating_sub(usage.output_tokens_or_zero());
-        self.total_tokens = self
-            .total_tokens
-            .saturating_sub(usage.total_tokens_or_zero());
-    }
-    pub fn merge(&mut self, other: &ModelUsageStats) {
-        self.input_tokens += other.input_tokens;
-        self.output_tokens += other.output_tokens;
-        self.total_tokens += other.total_tokens;
-        self.request_count += other.request_count;
-    }
-}
-
-/// Usage stats for a project
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
-pub struct ProjectUsageStats {
-    #[serde(default)]
-    pub input_tokens: u64,
-    #[serde(default)]
-    pub output_tokens: u64,
-    #[serde(default)]
-    pub total_tokens: u64,
-    #[serde(default)]
-    pub request_count: u64,
-}
-
-impl ProjectUsageStats {
-    pub fn add_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens += usage.input_tokens_or_zero();
-        self.output_tokens += usage.output_tokens_or_zero();
-        self.total_tokens += usage.total_tokens_or_zero();
-    }
-    pub fn subtract_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens = self
-            .input_tokens
-            .saturating_sub(usage.input_tokens_or_zero());
-        self.output_tokens = self
-            .output_tokens
-            .saturating_sub(usage.output_tokens_or_zero());
-        self.total_tokens = self
-            .total_tokens
-            .saturating_sub(usage.total_tokens_or_zero());
-    }
-    pub fn merge(&mut self, other: &ProjectUsageStats) {
-        self.input_tokens += other.input_tokens;
-        self.output_tokens += other.output_tokens;
-        self.total_tokens += other.total_tokens;
-        self.request_count += other.request_count;
-    }
-}
-
-/// Usage stats for a task
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
-pub struct TaskUsageStats {
-    #[serde(default)]
-    pub input_tokens: u64,
-    #[serde(default)]
-    pub output_tokens: u64,
-    #[serde(default)]
-    pub total_tokens: u64,
-    #[serde(default)]
-    pub request_count: u64,
-    /// Task ID for reference
-    #[serde(default)]
-    pub task_id: String,
-}
-
-impl TaskUsageStats {
-    pub fn new(task_id: String) -> Self {
-        Self {
-            input_tokens: 0,
-            output_tokens: 0,
-            total_tokens: 0,
-            request_count: 0,
-            task_id,
-        }
-    }
-    pub fn add_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens += usage.input_tokens_or_zero();
-        self.output_tokens += usage.output_tokens_or_zero();
-        self.total_tokens += usage.total_tokens_or_zero();
-    }
-    pub fn subtract_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens = self
-            .input_tokens
-            .saturating_sub(usage.input_tokens_or_zero());
-        self.output_tokens = self
-            .output_tokens
-            .saturating_sub(usage.output_tokens_or_zero());
-        self.total_tokens = self
-            .total_tokens
-            .saturating_sub(usage.total_tokens_or_zero());
-    }
-    pub fn merge(&mut self, other: &TaskUsageStats) {
-        self.input_tokens += other.input_tokens;
-        self.output_tokens += other.output_tokens;
-        self.total_tokens += other.total_tokens;
-        self.request_count += other.request_count;
-    }
-}
-
-/// Usage stats for a responsibility
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
-pub struct ResponsibilityUsageStats {
-    #[serde(default)]
-    pub input_tokens: u64,
-    #[serde(default)]
-    pub output_tokens: u64,
-    #[serde(default)]
-    pub total_tokens: u64,
-    #[serde(default)]
-    pub request_count: u64,
-}
-
-impl ResponsibilityUsageStats {
-    pub fn add_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens += usage.input_tokens_or_zero();
-        self.output_tokens += usage.output_tokens_or_zero();
-        self.total_tokens += usage.total_tokens_or_zero();
-    }
-    pub fn subtract_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens = self
-            .input_tokens
-            .saturating_sub(usage.input_tokens_or_zero());
-        self.output_tokens = self
-            .output_tokens
-            .saturating_sub(usage.output_tokens_or_zero());
-        self.total_tokens = self
-            .total_tokens
-            .saturating_sub(usage.total_tokens_or_zero());
-    }
-    pub fn merge(&mut self, other: &ResponsibilityUsageStats) {
-        self.input_tokens += other.input_tokens;
-        self.output_tokens += other.output_tokens;
-        self.total_tokens += other.total_tokens;
-        self.request_count += other.request_count;
-    }
-}
-
-/// Usage stats for a date
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
-pub struct DateUsageStats {
-    #[serde(default)]
-    pub input_tokens: u64,
-    #[serde(default)]
-    pub output_tokens: u64,
-    #[serde(default)]
-    pub total_tokens: u64,
-    #[serde(default)]
-    pub request_count: u64,
-}
-
-impl DateUsageStats {
-    pub fn add_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens += usage.input_tokens_or_zero();
-        self.output_tokens += usage.output_tokens_or_zero();
-        self.total_tokens += usage.total_tokens_or_zero();
-    }
-    pub fn subtract_usage(&mut self, usage: &TokenUsage) {
-        self.input_tokens = self
-            .input_tokens
-            .saturating_sub(usage.input_tokens_or_zero());
-        self.output_tokens = self
-            .output_tokens
-            .saturating_sub(usage.output_tokens_or_zero());
-        self.total_tokens = self
-            .total_tokens
-            .saturating_sub(usage.total_tokens_or_zero());
-    }
-    pub fn merge(&mut self, other: &DateUsageStats) {
+    pub fn merge(&mut self, other: &UsageBucket) {
         self.input_tokens += other.input_tokens;
         self.output_tokens += other.output_tokens;
         self.total_tokens += other.total_tokens;
@@ -787,6 +534,8 @@ pub struct TokenUsageTracker {
     records_by_model: HashMap<String, Vec<usize>>,
     /// Index by project ID
     records_by_project: HashMap<String, Vec<usize>>,
+    /// Deduplication keys already recorded (O(1) replay checks)
+    dedup_keys: HashSet<String>,
     /// Storage path for persistence
     storage_path: PathBuf,
 }
@@ -801,6 +550,7 @@ impl TokenUsageTracker {
             records_by_provider: HashMap::new(),
             records_by_model: HashMap::new(),
             records_by_project: HashMap::new(),
+            dedup_keys: HashSet::new(),
             storage_path: storage_path.as_ref().to_path_buf(),
         }
     }
@@ -829,10 +579,10 @@ impl TokenUsageTracker {
         operation_type: String,
         dedup_key: Option<String>,
     ) -> Option<TokenUsageRecord> {
-        if let Some(key) = dedup_key.as_deref() {
-            if self.has_dedup_key(key) {
-                return None;
-            }
+        if let Some(key) = dedup_key.as_deref()
+            && self.has_dedup_key(key)
+        {
+            return None;
         }
         let mut record = TokenUsageRecord::new(usage, context, operation_type);
         record.dedup_key = dedup_key;
@@ -842,9 +592,7 @@ impl TokenUsageTracker {
 
     /// Whether a record with this deduplication key already exists.
     pub fn has_dedup_key(&self, key: &str) -> bool {
-        self.records
-            .iter()
-            .any(|record| record.dedup_key.as_deref() == Some(key))
+        self.dedup_keys.contains(key)
     }
 
     /// Record a retry usage
@@ -867,6 +615,9 @@ impl TokenUsageTracker {
     fn add_record_internal(&mut self, record: &TokenUsageRecord) {
         let index = self.records.len();
         self.records.push(record.clone());
+        if let Some(key) = &record.dedup_key {
+            self.dedup_keys.insert(key.clone());
+        }
         // Update indexes
         self.records_by_id.insert(record.id.clone(), index);
         if let Some(task_id) = &record.context.task_id {
@@ -901,13 +652,6 @@ impl TokenUsageTracker {
         }
     }
 
-    /// Get a record by ID
-    pub fn get_record(&self, record_id: &str) -> Option<TokenUsageRecord> {
-        self.records_by_id
-            .get(record_id)
-            .map(|&index| self.records[index].clone())
-    }
-
     /// Get all records
     pub fn get_all_records(&self) -> Vec<TokenUsageRecord> {
         self.records.clone()
@@ -920,60 +664,6 @@ impl TokenUsageTracker {
             .map_or_else(Vec::new, |indices| {
                 indices.iter().map(|&i| self.records[i].clone()).collect()
             })
-    }
-
-    /// Get records for a specific session
-    pub fn get_records_by_session(&self, session_id: &str) -> Vec<TokenUsageRecord> {
-        self.records_by_session
-            .get(session_id)
-            .map_or_else(Vec::new, |indices| {
-                indices.iter().map(|&i| self.records[i].clone()).collect()
-            })
-    }
-
-    /// Get records for a specific provider
-    pub fn get_records_by_provider(&self, provider_id: &str) -> Vec<TokenUsageRecord> {
-        self.records_by_provider
-            .get(provider_id)
-            .map_or_else(Vec::new, |indices| {
-                indices.iter().map(|&i| self.records[i].clone()).collect()
-            })
-    }
-
-    /// Get records for a specific model
-    pub fn get_records_by_model(&self, model_id: &str) -> Vec<TokenUsageRecord> {
-        self.records_by_model
-            .get(model_id)
-            .map_or_else(Vec::new, |indices| {
-                indices.iter().map(|&i| self.records[i].clone()).collect()
-            })
-    }
-
-    /// Get records for a specific project
-    pub fn get_records_by_project(&self, project_id: &str) -> Vec<TokenUsageRecord> {
-        self.records_by_project
-            .get(project_id)
-            .map_or_else(Vec::new, |indices| {
-                indices.iter().map(|&i| self.records[i].clone()).collect()
-            })
-    }
-
-    /// Get records within a time range
-    pub fn get_records_in_range(
-        &self,
-        start_time: Option<&str>,
-        end_time: Option<&str>,
-    ) -> Vec<TokenUsageRecord> {
-        self.records
-            .iter()
-            .filter(|record| {
-                let record_time = record.created_at.clone();
-                let after_start = start_time.map_or(true, |s| record_time.as_str() >= s);
-                let before_end = end_time.map_or(true, |e| record_time.as_str() <= e);
-                after_start && before_end
-            })
-            .cloned()
-            .collect()
     }
 
     /// Get statistics for all usage
@@ -1033,10 +723,10 @@ impl TokenUsageTracker {
     pub fn get_stats_by_responsibility(&self, responsibility: &str) -> TokenUsageStats {
         let mut stats = TokenUsageStats::new();
         for record in &self.records {
-            if let Some(resp) = &record.context.responsibility {
-                if resp == responsibility {
-                    stats.add_record(record);
-                }
+            if let Some(resp) = &record.context.responsibility
+                && resp == responsibility
+            {
+                stats.add_record(record);
             }
         }
         stats
@@ -1057,30 +747,30 @@ impl TokenUsageTracker {
         let record = &self.records[index];
         // Remove from indexes
         self.records_by_id.remove(&record.id);
-        if let Some(task_id) = &record.context.task_id {
-            if let Some(indices) = self.records_by_task.get_mut(task_id) {
-                indices.retain(|&i| i != index);
-            }
+        if let Some(task_id) = &record.context.task_id
+            && let Some(indices) = self.records_by_task.get_mut(task_id)
+        {
+            indices.retain(|&i| i != index);
         }
-        if let Some(session_id) = &record.context.session_id {
-            if let Some(indices) = self.records_by_session.get_mut(session_id) {
-                indices.retain(|&i| i != index);
-            }
+        if let Some(session_id) = &record.context.session_id
+            && let Some(indices) = self.records_by_session.get_mut(session_id)
+        {
+            indices.retain(|&i| i != index);
         }
-        if let Some(provider_id) = &record.context.provider_id {
-            if let Some(indices) = self.records_by_provider.get_mut(provider_id) {
-                indices.retain(|&i| i != index);
-            }
+        if let Some(provider_id) = &record.context.provider_id
+            && let Some(indices) = self.records_by_provider.get_mut(provider_id)
+        {
+            indices.retain(|&i| i != index);
         }
-        if let Some(model_id) = &record.context.model_id {
-            if let Some(indices) = self.records_by_model.get_mut(model_id) {
-                indices.retain(|&i| i != index);
-            }
+        if let Some(model_id) = &record.context.model_id
+            && let Some(indices) = self.records_by_model.get_mut(model_id)
+        {
+            indices.retain(|&i| i != index);
         }
-        if let Some(project_id) = &record.context.project_id {
-            if let Some(indices) = self.records_by_project.get_mut(project_id) {
-                indices.retain(|&i| i != index);
-            }
+        if let Some(project_id) = &record.context.project_id
+            && let Some(indices) = self.records_by_project.get_mut(project_id)
+        {
+            indices.retain(|&i| i != index);
         }
         // Remove from records
         self.records.remove(index);
@@ -1096,8 +786,12 @@ impl TokenUsageTracker {
         self.records_by_provider.clear();
         self.records_by_model.clear();
         self.records_by_project.clear();
+        self.dedup_keys.clear();
         for (index, record) in self.records.iter().enumerate() {
             self.records_by_id.insert(record.id.clone(), index);
+            if let Some(key) = &record.dedup_key {
+                self.dedup_keys.insert(key.clone());
+            }
 
             if let Some(task_id) = &record.context.task_id {
                 self.records_by_task
@@ -1139,6 +833,7 @@ impl TokenUsageTracker {
     /// Clear all records
     pub fn clear_all(&mut self) {
         self.records.clear();
+        self.dedup_keys.clear();
         self.records_by_id.clear();
         self.records_by_task.clear();
         self.records_by_session.clear();
@@ -1205,11 +900,6 @@ impl TokenUsageTracker {
         Ok(())
     }
 
-    /// Set storage path
-    pub fn set_storage_path(&mut self, path: impl AsRef<Path>) {
-        self.storage_path = path.as_ref().to_path_buf();
-    }
-
     /// Get storage path
     pub fn storage_path(&self) -> &Path {
         &self.storage_path
@@ -1221,12 +911,6 @@ impl TokenUsageTracker {
 // ---------------------------------------------------------------------------
 
 /// Trait for types that can report token usage
-pub trait TokenUsageReporter {
-    /// Report token usage from a response
-    /// Returns (input_tokens, output_tokens) if available
-    fn report_usage(&self) -> (Option<u64>, Option<u64>);
-}
-
 /// Helper struct for extracting token usage from provider responses
 pub struct TokenUsageExtractor;
 
@@ -1256,14 +940,14 @@ impl TokenUsageExtractor {
             }
 
             // Try Anthropic format (also uses "usage" but with different field names)
-            if input_tokens.is_none() || output_tokens.is_none() {
-                if let Some(usage) = value.get("usage").and_then(|u| u.as_object()) {
-                    if let Some(inp) = usage.get("input_tokens").and_then(|t| t.as_u64()) {
-                        input_tokens = Some(inp);
-                    }
-                    if let Some(out) = usage.get("output_tokens").and_then(|t| t.as_u64()) {
-                        output_tokens = Some(out);
-                    }
+            if (input_tokens.is_none() || output_tokens.is_none())
+                && let Some(usage) = value.get("usage").and_then(|u| u.as_object())
+            {
+                if let Some(inp) = usage.get("input_tokens").and_then(|t| t.as_u64()) {
+                    input_tokens = Some(inp);
+                }
+                if let Some(out) = usage.get("output_tokens").and_then(|t| t.as_u64()) {
+                    output_tokens = Some(out);
                 }
             }
 
@@ -1320,12 +1004,6 @@ impl GlobalTokenUsageTracker {
         Self { inner: None }
     }
 
-    /// Initialize the tracker with a storage path
-    pub fn initialize(&mut self, storage_path: impl AsRef<Path>) {
-        let tracker = TokenUsageTracker::new(storage_path);
-        self.inner = Some(Arc::new(Mutex::new(tracker)));
-    }
-
     /// Get a reference to the inner tracker
     pub fn get(&self) -> Option<Arc<Mutex<TokenUsageTracker>>> {
         self.inner.clone()
@@ -1365,6 +1043,12 @@ impl GlobalTokenUsageTracker {
     }
 }
 
+impl Default for GlobalTokenUsageTracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -1372,7 +1056,6 @@ impl GlobalTokenUsageTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::tempdir;
 
     #[tokio::test]
     async fn test_token_usage_new() {
@@ -1482,8 +1165,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_token_usage_tracker() {
-        let temp_dir = tempdir().unwrap();
-        let storage_path = temp_dir.path().join("token_usage.json");
+        let temp_dir = crate::test_support::scratch_root();
+        let storage_path = temp_dir.join("token_usage.json");
         let mut tracker = TokenUsageTracker::new(&storage_path);
         // Record some usage
         let usage1 = TokenUsage::with_counts(100, 50);
@@ -1530,8 +1213,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_token_usage_tracker_persistence() {
-        let temp_dir = tempdir().unwrap();
-        let storage_path = temp_dir.path().join("token_usage.json");
+        let temp_dir = crate::test_support::scratch_root();
+        let storage_path = temp_dir.join("token_usage.json");
         // Create and save
         let mut tracker = TokenUsageTracker::new(&storage_path);
         let usage = TokenUsage::with_counts(100, 50);
@@ -1548,8 +1231,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_token_usage_tracker_clear() {
-        let temp_dir = tempdir().unwrap();
-        let storage_path = temp_dir.path().join("token_usage.json");
+        let temp_dir = crate::test_support::scratch_root();
+        let storage_path = temp_dir.join("token_usage.json");
         let mut tracker = TokenUsageTracker::new(&storage_path);
         let usage = TokenUsage::with_counts(100, 50);
         let context = UsageContext::new();
@@ -1684,8 +1367,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_token_usage_tracker_get_records() {
-        let temp_dir = tempdir().unwrap();
-        let storage_path = temp_dir.path().join("token_usage.json");
+        let temp_dir = crate::test_support::scratch_root();
+        let storage_path = temp_dir.join("token_usage.json");
         let mut tracker = TokenUsageTracker::new(&storage_path);
         let usage1 = TokenUsage::with_counts(100, 50);
         let context1 = UsageContext {
@@ -1728,8 +1411,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_token_usage_tracker_delete() {
-        let temp_dir = tempdir().unwrap();
-        let storage_path = temp_dir.path().join("token_usage.json");
+        let temp_dir = crate::test_support::scratch_root();
+        let storage_path = temp_dir.join("token_usage.json");
         let mut tracker = TokenUsageTracker::new(&storage_path);
         let usage = TokenUsage::with_counts(100, 50);
         let context = UsageContext::new();
@@ -1742,8 +1425,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_token_usage_tracker_retry_not_double_counted() {
-        let temp_dir = tempdir().unwrap();
-        let storage_path = temp_dir.path().join("token_usage.json");
+        let temp_dir = crate::test_support::scratch_root();
+        let storage_path = temp_dir.join("token_usage.json");
         let mut tracker = TokenUsageTracker::new(&storage_path);
         let usage = TokenUsage::with_counts(100, 50);
         let context = UsageContext {
@@ -1829,8 +1512,8 @@ mod tests {
 
     #[test]
     fn test_record_usage_deduplicated_is_idempotent_across_reload() {
-        let temp_dir = tempdir().unwrap();
-        let storage_path = temp_dir.path().join("token_usage.json");
+        let temp_dir = crate::test_support::scratch_root();
+        let storage_path = temp_dir.join("token_usage.json");
         let mut tracker = TokenUsageTracker::new(&storage_path);
         let key = "cli:task-1:task-iteration:1:2026-01-01T00:00:00Z".to_string();
 

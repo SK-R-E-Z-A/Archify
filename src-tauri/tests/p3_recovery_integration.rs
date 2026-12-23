@@ -10,6 +10,9 @@
 //! - Monitoring history survives restart.
 //! - No duplicate task execution after restart.
 
+mod common;
+use crate::common::scratch_dir;
+
 use archify_lib::models::{ExecutionEvent, ProviderConfigInput, TaskState};
 use archify_lib::monitoring::{EventContext, MonitoringHub};
 use archify_lib::orchestrator::{
@@ -19,15 +22,6 @@ use archify_lib::providers::test_adapter::{TestExecutorScenario, TestPlannerScen
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Mutex;
-
-type SharedOrch = Arc<Mutex<Orchestrator>>;
-
-fn scratch_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("archify_p3_{tag}_{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).expect("failed to create scratch dir");
-    dir
-}
 
 fn test_config() -> ProviderConfigInput {
     ProviderConfigInput {
@@ -90,11 +84,12 @@ async fn drive_to_state_and_crash(
             let start = std::time::Instant::now();
             while start.elapsed() < Duration::from_secs(20) {
                 let g = orch.lock().await;
-                if let Some(t) = g.current_task.as_ref() {
-                    if t.id == tid && t.state == TaskState::AwaitingApproval {
-                        drop(g);
-                        break;
-                    }
+                if let Some(t) = g.current_task.as_ref()
+                    && t.id == tid
+                    && t.state == TaskState::AwaitingApproval
+                {
+                    drop(g);
+                    break;
                 }
                 drop(g);
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -200,7 +195,7 @@ async fn p3_crash_during_execution_direct() {
         );
         let orch = Arc::new(tokio::sync::Mutex::new(orch));
 
-        let mut task = create_task(
+        let task = create_task(
             orch.clone(),
             "Crash during execution".to_string(),
             project_root.to_string_lossy().to_string(),
@@ -252,7 +247,7 @@ async fn p3_crash_during_verification() {
         );
         let orch = Arc::new(tokio::sync::Mutex::new(orch));
 
-        let mut task = create_task(
+        let task = create_task(
             orch.clone(),
             "Crash during verification".to_string(),
             project_root.to_string_lossy().to_string(),
@@ -302,7 +297,7 @@ async fn p3_crash_during_review() {
         );
         let orch = Arc::new(tokio::sync::Mutex::new(orch));
 
-        let mut task = create_task(
+        let task = create_task(
             orch.clone(),
             "Crash during review".to_string(),
             project_root.to_string_lossy().to_string(),
@@ -352,7 +347,7 @@ async fn p3_crash_during_retry() {
         );
         let orch = Arc::new(tokio::sync::Mutex::new(orch));
 
-        let mut task = create_task(
+        let task = create_task(
             orch.clone(),
             "Crash during retry".to_string(),
             project_root.to_string_lossy().to_string(),
@@ -390,7 +385,7 @@ async fn p3_crash_during_retry() {
 
 #[tokio::test]
 async fn p3_completed_work_preserved() {
-    let (history_dir, config_dir, project_root, task_id) = drive_to_state_and_crash(
+    let (history_dir, config_dir, _project_root, task_id) = drive_to_state_and_crash(
         "crash_complete",
         TestPlannerScenario::NormalSuccess,
         TestExecutorScenario::NormalSuccess,
@@ -434,7 +429,7 @@ async fn p3_no_duplicate_execution_after_restart() {
         let g = orch.lock().await;
         g.task_history
             .values()
-            .filter(|t| t.project_root == project_root.to_string_lossy().to_string())
+            .filter(|t| t.project_root == project_root.to_string_lossy())
             .count()
     };
     assert_eq!(task_count, 1, "no duplicate task records after restart");
@@ -573,7 +568,7 @@ async fn p3_recovery_preserves_associations() {
 #[tokio::test]
 async fn p3_monitoring_history_survives_restart() {
     let history_dir = scratch_dir("monitor_hist");
-    let config_dir = scratch_dir("monitor_cfg");
+    let _config_dir = scratch_dir("monitor_cfg");
 
     {
         let hub = MonitoringHub::headless();

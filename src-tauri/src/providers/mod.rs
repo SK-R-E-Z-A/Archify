@@ -2,6 +2,7 @@ pub mod cloud_http;
 pub mod presets;
 pub mod process_cli;
 pub mod test_adapter;
+#[cfg(windows)]
 pub mod windows_job;
 
 use crate::models::{ExecutorResult, Plan, ReviewerResponse, VerificationResult};
@@ -102,6 +103,7 @@ pub trait PlannerReviewer: Send + Sync {
         feedback: Option<&'a str>,
     ) -> BoxFuture<'a, Result<String, String>>;
 
+    #[allow(clippy::too_many_arguments)] // every reviewer gets the full evidence set
     fn review<'a>(
         &'a self,
         task: &'a str,

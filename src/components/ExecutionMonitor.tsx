@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";import { AgentCard, type AgentKind, type AgentStatus } from "./AgentCard";
+import { useMemo, useState } from "react";
+import { Icon } from "./Icon";
+import { AgentCard, type AgentKind, type AgentStatus } from "./AgentCard";
 import { EventTimeline, type ExecutionEvent } from "./EventTimeline";
 
 export interface ExecutionMonitorProps {
@@ -145,11 +147,13 @@ export function ExecutionMonitor({ task, events, expanded: initialExpanded = fal
         <span className="execution-monitor-title">Execution Monitor</span>
         <button
           type="button"
-          className="execution-monitor-toggle"
+          className="icon-button small"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
+          aria-label={expanded ? "Collapse execution monitor" : "Expand execution monitor"}
+          title={expanded ? "Collapse" : "Expand"}
         >
-          {expanded ? "▾" : "▸"}
+          <Icon name={expanded ? "chevron-down" : "chevron-right"} size={14} />
         </button>
       </div>
 

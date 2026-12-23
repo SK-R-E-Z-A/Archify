@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { Icon } from "../../components/Icon";
 import "./TerminalWorkspace.css";
 
 type SpawnInfo = {
@@ -86,6 +87,43 @@ function decodeBase64(value: string): Uint8Array {
   return bytes;
 }
 
+/** Builds the xterm palette from the design tokens, so the terminal follows the Dark Red and Light themes. */
+function readTerminalTheme(element: Element): ITheme {
+  const style = getComputedStyle(element);
+  const token = (name: string) => style.getPropertyValue(name).trim() || undefined;
+  const background = token("--surface-1");
+  const text = token("--text-primary");
+  const muted = token("--text-secondary");
+  const dim = token("--text-tertiary");
+  const accent = token("--accent-text");
+  const red = token("--danger");
+  const green = token("--success");
+  const yellow = token("--warning");
+  return {
+    background,
+    foreground: text,
+    cursor: accent,
+    cursorAccent: background,
+    selectionBackground: token("--accent-selection"),
+    black: background,
+    red,
+    green,
+    yellow,
+    blue: accent,
+    magenta: accent,
+    cyan: accent,
+    white: muted,
+    brightBlack: dim,
+    brightRed: red,
+    brightGreen: green,
+    brightYellow: yellow,
+    brightBlue: accent,
+    brightMagenta: accent,
+    brightCyan: accent,
+    brightWhite: text,
+  };
+}
+
 function TerminalPane({ sessionId, active, running, onExit }: TerminalPaneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -113,29 +151,7 @@ function TerminalPane({ sessionId, active, running, onExit }: TerminalPaneProps)
       lineHeight: 1.15,
       scrollback: 5000,
       convertEol: false,
-      theme: {
-        background: "#141519",
-        foreground: "#d3d6df",
-        cursor: "#8caeff",
-        cursorAccent: "#141519",
-        selectionBackground: "#35415a",
-        black: "#141519",
-        red: "#ff8f8f",
-        green: "#73c69c",
-        yellow: "#e6c07b",
-        blue: "#8caeff",
-        magenta: "#c39bff",
-        cyan: "#7fd1d1",
-        white: "#d3d6df",
-        brightBlack: "#6b6f7c",
-        brightRed: "#ffb0b0",
-        brightGreen: "#9be0ba",
-        brightYellow: "#f0d39b",
-        brightBlue: "#aec7ff",
-        brightMagenta: "#d7baff",
-        brightCyan: "#a8e6e6",
-        brightWhite: "#f0f1f5",
-      },
+      theme: readTerminalTheme(host),
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -191,6 +207,12 @@ function TerminalPane({ sessionId, active, running, onExit }: TerminalPaneProps)
 
     const observer = new ResizeObserver(() => fitIfVisible());
     observer.observe(host);
+
+    // Re-read the palette when the app theme changes (applyAppearance sets <html data-theme>).
+    const themeObserver = new MutationObserver(() => {
+      terminal.options.theme = readTerminalTheme(host);
+    });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
     const start = async () => {
       const unlistenOutput = await listen<OutputPayload>(
@@ -277,6 +299,7 @@ function TerminalPane({ sessionId, active, running, onExit }: TerminalPaneProps)
       disposed = true;
       window.cancelAnimationFrame(frame);
       observer.disconnect();
+      themeObserver.disconnect();
       inputDisposable.dispose();
       resizeDisposable.dispose();
       unlisteners.forEach((unlisten) => unlisten());
@@ -445,49 +468,45 @@ export default function TerminalWorkspace({ cwd, active }: TerminalWorkspaceProp
       <div className="terminal-workspace-bar">
         <div className="terminal-workspace-tabs" role="tablist">
           {tabs.map((tab) => (
-            <div
-              key={tab.id}
-              className={
-                tab.id === activeId
-                  ? "terminal-workspace-tab-wrap selected"
-                  : "terminal-workspace-tab-wrap"
-              }
-            >
+            <div key={tab.id} className="terminal-workspace-tab-wrap">
               <button
                 type="button"
                 role="tab"
                 aria-selected={tab.id === activeId}
-                className="terminal-workspace-tab"
+                className="tab terminal-workspace-tab"
                 title={tab.error ?? tab.title}
                 onClick={() => setActiveId(tab.id)}
               >
-                <span className={`terminal-status-dot ${tab.status}`} />
+                <span
+                  className={`live-dot terminal-status-dot ${tab.status}${tab.status === "starting" ? " pulsing" : ""}`}
+                  aria-hidden="true"
+                />
                 <span className="terminal-workspace-tab-label">{tab.title}</span>
               </button>
               <button
                 type="button"
-                className="terminal-workspace-tab-close"
+                className="icon-button small terminal-workspace-tab-close"
                 aria-label={`Close ${tab.title}`}
                 title="Close terminal"
                 onClick={() => void closeTab(tab.id)}
               >
-                ×
+                <Icon name="x" size={14} />
               </button>
             </div>
           ))}
         </div>
         <div className="terminal-workspace-actions">
-          <span className="terminal-workspace-cwd" title={activeCwd ?? ""}>
+          <span className="terminal-workspace-cwd mono truncate" title={activeCwd ?? ""}>
             {activeCwd ? basename(activeCwd) : "home"}
           </span>
           <button
             type="button"
-            className="terminal-workspace-new"
+            className="icon-button small"
             title="New terminal"
             aria-label="New terminal"
             onClick={() => void createTab()}
           >
-            ＋
+            <Icon name="plus" />
           </button>
         </div>
       </div>
@@ -496,7 +515,8 @@ export default function TerminalWorkspace({ cwd, active }: TerminalWorkspaceProp
         {tabs.length === 0 && (
           <div className="terminal-workspace-empty">
             <p>No terminals open.</p>
-            <button type="button" onClick={() => void createTab()}>
+            <button type="button" className="secondary-button small" onClick={() => void createTab()}>
+              <Icon name="plus" />
               New terminal
             </button>
           </div>
@@ -522,8 +542,10 @@ export default function TerminalWorkspace({ cwd, active }: TerminalWorkspaceProp
                 <p>{tab.error ?? "The terminal could not start."}</p>
                 <button
                   type="button"
+                  className="secondary-button small"
                   onClick={() => void restartTab(tab.id)}
                 >
+                  <Icon name="refresh" />
                   Retry
                 </button>
               </div>
@@ -538,8 +560,10 @@ export default function TerminalWorkspace({ cwd, active }: TerminalWorkspaceProp
                 </span>
                 <button
                   type="button"
+                  className="secondary-button small"
                   onClick={() => void restartTab(tab.id)}
                 >
+                  <Icon name="refresh" />
                   Restart
                 </button>
               </div>

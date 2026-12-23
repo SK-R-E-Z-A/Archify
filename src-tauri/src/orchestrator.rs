@@ -186,10 +186,10 @@ impl Orchestrator {
         // Restore the task-level model override from the persisted record so
         // retries and restarts use the same model selection without re-resolution.
         if let Some(model_id) = record.task_model_id.clone() {
-            if let Some(task) = orch.current_task.as_mut() {
-                if task.id == record.id {
-                    task.task_model_id = Some(model_id.clone());
-                }
+            if let Some(task) = orch.current_task.as_mut()
+                && task.id == record.id
+            {
+                task.task_model_id = Some(model_id.clone());
             }
             orch.task_model_id = Some(model_id);
         }
@@ -201,11 +201,9 @@ impl Orchestrator {
                 | TaskState::Reviewing
                 | TaskState::Retrying
         );
-        if resumable {
-            if let Some(b) = &record.task_baseline {
-                orch.task_baselines
-                    .insert(record.id.clone(), baseline_from_persisted(b));
-            }
+        if resumable && let Some(b) = &record.task_baseline {
+            orch.task_baselines
+                .insert(record.id.clone(), baseline_from_persisted(b));
         }
         orch.current_task = Some(record.clone());
         orch.task_history.insert(record.id.clone(), record);
@@ -234,7 +232,7 @@ impl Orchestrator {
                                     Some(base.to_string())
                                 }
                                 None => {
-                                    let _ = self.emit_log(
+                                    self.emit_log(
                                         "provider_config: invalid cloud_endpoint; using default",
                                     );
                                     None
@@ -247,7 +245,7 @@ impl Orchestrator {
                         self.config.max_iterations = cfg.max_iterations;
                     } else {
                         // Out of range: report and fall back to default rather than trusting input.
-                        let _ = self.emit_log(&format!(
+                        self.emit_log(&format!(
                             "provider_config: max_iterations={} out of [1,10]; using default",
                             cfg.max_iterations
                         ));
@@ -259,7 +257,7 @@ impl Orchestrator {
                         "test" => "test".to_string(),
                         "cloud_http" => "cloud_http".to_string(),
                         other => {
-                            let _ = self.emit_log(&format!(
+                            self.emit_log(&format!(
                                 "provider_config: invalid planner_type '{}'; using test",
                                 other
                             ));
@@ -270,7 +268,7 @@ impl Orchestrator {
                         "test" => "test".to_string(),
                         "process_cli" => "process_cli".to_string(),
                         other => {
-                            let _ = self.emit_log(&format!(
+                            self.emit_log(&format!(
                                 "provider_config: invalid executor_type '{}'; using test",
                                 other
                             ));
@@ -328,7 +326,7 @@ impl Orchestrator {
                     self.config.ignored_dirs = match sanitize_ignored_dirs(cfg.ignored_dirs) {
                         Ok(dirs) => dirs,
                         Err(error) => {
-                            let _ = self.emit_log(&format!(
+                            self.emit_log(&format!(
                                 "provider_config: {}; ignoring ignored_dirs",
                                 error
                             ));
@@ -338,11 +336,11 @@ impl Orchestrator {
                 } else {
                     // Malformed JSON: fall back to defaults but surface a useful, non-secret
                     // diagnostic instead of hiding the problem.
-                    let _ = self.emit_log("provider_config: malformed JSON; using defaults");
+                    self.emit_log("provider_config: malformed JSON; using defaults");
                 }
             } else {
                 // File present but unreadable (permissions, locked): fall back to defaults.
-                let _ = self.emit_log("provider_config: unreadable; using defaults");
+                self.emit_log("provider_config: unreadable; using defaults");
             }
         }
     }
@@ -372,10 +370,7 @@ impl Orchestrator {
         }
 
         // Replace strategy with retry for Windows transient file locks, plus explicit remove fallback on Windows.
-        let mut rename_res = Err(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            "Not attempted",
-        ));
+        let mut rename_res = Err(std::io::Error::other("Not attempted"));
         for attempt in 0..3 {
             match std::fs::rename(&tmp_path, &self.config_path) {
                 Ok(()) => {
@@ -467,7 +462,7 @@ impl Orchestrator {
             if !record.state.is_terminal() {
                 let is_newer = latest_active
                     .as_ref()
-                    .map_or(true, |prev| record.updated_at > prev.updated_at);
+                    .is_none_or(|prev| record.updated_at > prev.updated_at);
                 if is_newer {
                     latest_active = Some(record.clone());
                 }
@@ -480,11 +475,9 @@ impl Orchestrator {
                     | TaskState::Reviewing
                     | TaskState::Retrying
             );
-            if resumable {
-                if let Some(b) = baseline {
-                    self.task_baselines
-                        .insert(record_id, baseline_from_persisted(&b));
-                }
+            if resumable && let Some(b) = baseline {
+                self.task_baselines
+                    .insert(record_id, baseline_from_persisted(&b));
             }
         }
         if let Some(active) = latest_active {
@@ -684,19 +677,6 @@ impl Orchestrator {
         hub.emit(&context, event)
     }
 
-    /// Returns tasks that were mid-flight when the process last stopped and
-    /// therefore require recovery. A plan awaiting approval is not included.
-    pub fn interrupted_tasks(&self) -> Vec<TaskRecord> {
-        let mut tasks: Vec<TaskRecord> = self
-            .task_history
-            .values()
-            .filter(|t| t.state.is_interrupted_by_restart())
-            .cloned()
-            .collect();
-        tasks.sort_by(|a, b| a.id.cmp(&b.id));
-        tasks
-    }
-
     /// Safely recovers from tasks interrupted mid-flight after a restart.
     ///
     /// No CLI command is ever re-run here: every mid-flight record is marked
@@ -715,12 +695,11 @@ impl Orchestrator {
 
         // Defensive: an interrupted current task should always have a history
         // entry, but recover it even if the two ever drift apart.
-        if let Some(current) = self.current_task.clone() {
-            if current.state.is_interrupted_by_restart()
-                && !interrupted.iter().any(|t| t.id == current.id)
-            {
-                interrupted.push(current);
-            }
+        if let Some(current) = self.current_task.clone()
+            && current.state.is_interrupted_by_restart()
+            && !interrupted.iter().any(|t| t.id == current.id)
+        {
+            interrupted.push(current);
         }
         interrupted.sort_by(|a, b| a.id.cmp(&b.id));
 
@@ -743,7 +722,7 @@ impl Orchestrator {
             if self
                 .current_task
                 .as_ref()
-                .map_or(false, |current| current.id == task.id)
+                .is_some_and(|current| current.id == task.id)
             {
                 self.current_task = Some(task.clone());
             }
@@ -763,24 +742,22 @@ impl Orchestrator {
         let is_test_mode =
             self.config.planner_type == "test" || self.config.executor_type == "test";
         // Empty environment variables must not be reported as a configured key.
-        let env_key_present = PROVIDER_CONFIG_KEYS
-            .iter()
-            .any(|name| {
-                std::env::var(name)
-                    .map(|value| !value.trim().is_empty())
-                    .unwrap_or(false)
-            });
+        let env_key_present = PROVIDER_CONFIG_KEYS.iter().any(|name| {
+            std::env::var(name)
+                .map(|value| !value.trim().is_empty())
+                .unwrap_or(false)
+        });
         let has_api_key = self
             .config
             .api_key
             .as_ref()
-            .map_or(false, |k| !k.trim().is_empty())
+            .is_some_and(|k| !k.trim().is_empty())
             || env_key_present;
         let local_endpoint = self
             .config
             .cloud_endpoint
             .as_deref()
-            .map_or(false, is_local_endpoint_url);
+            .is_some_and(is_local_endpoint_url);
 
         ProviderStatus {
             planner_type: self.config.planner_type.clone(),
@@ -792,7 +769,7 @@ impl Orchestrator {
                 .config
                 .cli_executable
                 .as_ref()
-                .map_or(false, |e| !e.trim().is_empty()),
+                .is_some_and(|e| !e.trim().is_empty()),
             model_name: self
                 .config
                 .cloud_model
@@ -853,10 +830,10 @@ impl Orchestrator {
                     return None;
                 }
             }
-        } else if let Some((host, port)) = authority.rsplit_once(':') {
-            if host.is_empty() || port.is_empty() || port.parse::<u16>().is_err() {
-                return None;
-            }
+        } else if let Some((host, port)) = authority.rsplit_once(':')
+            && (host.is_empty() || port.is_empty() || port.parse::<u16>().is_err())
+        {
+            return None;
         }
 
         // Ensures a non-empty host without whitespace/control characters.
@@ -865,6 +842,16 @@ impl Orchestrator {
     }
 
     pub fn configure_providers(&mut self, input: ProviderConfigInput) -> Result<(), String> {
+        self.apply_provider_input(input, true)
+    }
+
+    /// Validate and apply `input`. With `persist == false` nothing touches disk,
+    /// so callers that only need validation (profile normalization) can use it.
+    pub(crate) fn apply_provider_input(
+        &mut self,
+        input: ProviderConfigInput,
+        persist: bool,
+    ) -> Result<(), String> {
         // 1. Validate the complete input before mutating any field. A rejected
         //    batch must not leave the orchestrator partially reconfigured.
         let planner_type = match input.planner_type {
@@ -979,21 +966,19 @@ impl Orchestrator {
         };
 
         // Validate the scenario overrides before applying anything.
-        if let Some(ref scenario) = input.test_planner_scenario {
-            if contains_control_chars(scenario) {
-                return Err(
-                    "Invalid test_planner_scenario: must not contain control characters"
-                        .to_string(),
-                );
-            }
+        if let Some(ref scenario) = input.test_planner_scenario
+            && contains_control_chars(scenario)
+        {
+            return Err(
+                "Invalid test_planner_scenario: must not contain control characters".to_string(),
+            );
         }
-        if let Some(ref scenario) = input.test_executor_scenario {
-            if contains_control_chars(scenario) {
-                return Err(
-                    "Invalid test_executor_scenario: must not contain control characters"
-                        .to_string(),
-                );
-            }
+        if let Some(ref scenario) = input.test_executor_scenario
+            && contains_control_chars(scenario)
+        {
+            return Err(
+                "Invalid test_executor_scenario: must not contain control characters".to_string(),
+            );
         }
 
         // Resolve the executable against the *effective* post-update state, so
@@ -1067,6 +1052,9 @@ impl Orchestrator {
         }
         if let Some(mi) = max_iterations {
             self.config.max_iterations = mi;
+        }
+        if !persist {
+            return Ok(());
         }
         // Persist non-secret settings. api_key is `skip_serializing`, so the
         // secret never reaches disk.
@@ -1194,7 +1182,7 @@ impl Orchestrator {
                     let mut selector = ModelSelector::new();
                     selector.set_preferences(self.model_preferences.clone().unwrap_or_default());
                     if let Some(selection) = selector.select_model(
-                        Some(&mid),
+                        Some(mid),
                         responsibility,
                         Some(self.config.planner_type.as_str()),
                     ) {
@@ -1213,7 +1201,7 @@ impl Orchestrator {
                 let mut selector = ModelSelector::new();
                 selector.set_preferences(self.model_preferences.clone().unwrap_or_default());
                 if let Some(selection) = selector.select_model(
-                    Some(&model_id),
+                    Some(model_id),
                     responsibility,
                     Some(self.config.planner_type.as_str()),
                 ) {
@@ -1254,11 +1242,18 @@ impl Orchestrator {
                 .clone()
                 .or_else(|| self.config.cloud_model.clone())
                 .unwrap_or_else(|| "gpt-4o-mini".to_string());
-            Box::new(CloudHttpPlannerReviewer::new(
-                endpoint,
-                model,
-                self.config.api_key.clone(),
-            ))
+            let mut planner =
+                CloudHttpPlannerReviewer::new(endpoint, model, self.config.api_key.clone());
+            // Attach the shared tracker and the current task's context so cloud
+            // planning and review usage is recorded and attributed like CLI usage.
+            planner.set_token_usage_tracker(self.token_usage_tracker.clone());
+            planner.set_usage_context(
+                self.current_task
+                    .as_ref()
+                    .map(UsageContext::from_task)
+                    .unwrap_or_default(),
+            );
+            Box::new(planner)
         } else {
             let scenario_str = self
                 .config
@@ -1298,10 +1293,8 @@ impl Orchestrator {
             let already_has_model = args
                 .iter()
                 .any(|a| a == "--model" || a.starts_with("--model=") || a == "-m");
-            if !already_has_model {
-                if let Some(selection) = &model_selection {
-                    args.push(format!("--model={}", selection.model_id));
-                }
+            if !already_has_model && let Some(selection) = &model_selection {
+                args.push(format!("--model={}", selection.model_id));
             }
             let executable = self
                 .config
@@ -1358,14 +1351,12 @@ impl Orchestrator {
                 .config
                 .api_key
                 .as_ref()
-                .map_or(false, |key| !key.trim().is_empty())
-                || PROVIDER_CONFIG_KEYS
-                    .iter()
-                    .any(|name| {
-                        std::env::var(name)
-                            .map(|value| !value.trim().is_empty())
-                            .unwrap_or(false)
-                    });
+                .is_some_and(|key| !key.trim().is_empty())
+                || PROVIDER_CONFIG_KEYS.iter().any(|name| {
+                    std::env::var(name)
+                        .map(|value| !value.trim().is_empty())
+                        .unwrap_or(false)
+                });
 
             if !has_key && !is_local_endpoint_url(endpoint) {
                 return Err(format!(
@@ -1513,17 +1504,16 @@ pub fn read_task_history(dir: &Path) -> HashMap<String, TaskRecord> {
         // For any task where the primary record was corrupted or missing,
         // recover from the backup (.bak) file if a valid one exists.
         for (id, bak_path) in backups {
-            if !history.contains_key(&id) {
-                if let Ok(content) = std::fs::read_to_string(&bak_path) {
-                    if let Ok(record) = serde_json::from_str::<TaskRecord>(&content) {
-                        if !record.id.is_empty() && !record.user_task.trim().is_empty() {
-                            // Restore the valid record to primary .json so subsequent reads are direct.
-                            let primary_path = bak_path.with_extension("json");
-                            let _ = std::fs::write(&primary_path, &content);
-                            history.insert(record.id.clone(), record);
-                        }
-                    }
-                }
+            if !history.contains_key(&id)
+                && let Ok(content) = std::fs::read_to_string(&bak_path)
+                && let Ok(record) = serde_json::from_str::<TaskRecord>(&content)
+                && !record.id.is_empty()
+                && !record.user_task.trim().is_empty()
+            {
+                // Restore the valid record to primary .json so subsequent reads are direct.
+                let primary_path = bak_path.with_extension("json");
+                let _ = std::fs::write(&primary_path, &content);
+                history.insert(record.id.clone(), record);
             }
         }
     }
@@ -1621,13 +1611,13 @@ pub async fn create_task(
     // runtimes are isolated per task, so this mainly protects legacy callers.
     {
         let orch = orch_lock.lock().await;
-        if let Some(ref t) = orch.current_task {
-            if t.state.is_active() {
-                return Err(format!(
-                    "A task is already active (id={}, state={:?}). Complete or cancel it before starting a new task.",
-                    t.id, t.state
-                ));
-            }
+        if let Some(ref t) = orch.current_task
+            && t.state.is_active()
+        {
+            return Err(format!(
+                "A task is already active (id={}, state={:?}). Complete or cancel it before starting a new task.",
+                t.id, t.state
+            ));
         }
         for t in orch.task_history.values() {
             if t.state.is_active() {
@@ -1817,40 +1807,40 @@ fn spawn_planning(
 
         let mut orch = orch_clone.lock().await;
         let mut updated_task: Option<TaskRecord> = None;
-        if let Some(ref mut cur_task) = orch.current_task {
-            if cur_task.id == task_id_clone {
-                match plan_res {
-                    Ok(plan) => match crate::models::TaskGraph::from_plan(&plan) {
-                        Ok(graph) => {
-                            // Only attach a plan if the transition succeeds. A task
-                            // cancelled while planning must stay cancelled.
-                            if cur_task.transition_to(TaskState::AwaitingApproval).is_ok() {
-                                cur_task.plan = Some(plan);
-                                cur_task.task_graph = Some(graph);
-                            }
-                        }
-                        Err(e) => {
-                            if cur_task.transition_to(TaskState::Failed).is_ok() {
-                                cur_task.error =
-                                    Some(format!("Failed to convert plan to graph: {}", e));
-                            }
-                        }
-                    },
-                    Err(e) => {
-                        let cancelled = e.to_ascii_lowercase().contains("cancelled");
-                        let target = if cancelled {
-                            TaskState::Cancelled
-                        } else {
-                            TaskState::Failed
-                        };
-                        if cur_task.transition_to(target).is_ok() {
-                            cur_task.error = Some(e);
+        if let Some(ref mut cur_task) = orch.current_task
+            && cur_task.id == task_id_clone
+        {
+            match plan_res {
+                Ok(plan) => match crate::models::TaskGraph::from_plan(&plan) {
+                    Ok(graph) => {
+                        // Only attach a plan if the transition succeeds. A task
+                        // cancelled while planning must stay cancelled.
+                        if cur_task.transition_to(TaskState::AwaitingApproval).is_ok() {
+                            cur_task.plan = Some(plan);
+                            cur_task.task_graph = Some(graph);
                         }
                     }
+                    Err(e) => {
+                        if cur_task.transition_to(TaskState::Failed).is_ok() {
+                            cur_task.error =
+                                Some(format!("Failed to convert plan to graph: {}", e));
+                        }
+                    }
+                },
+                Err(e) => {
+                    let cancelled = e.to_ascii_lowercase().contains("cancelled");
+                    let target = if cancelled {
+                        TaskState::Cancelled
+                    } else {
+                        TaskState::Failed
+                    };
+                    if cur_task.transition_to(target).is_ok() {
+                        cur_task.error = Some(e);
+                    }
                 }
-                cur_task.updated_at = chrono::Utc::now().to_rfc3339();
-                updated_task = Some(cur_task.clone());
             }
+            cur_task.updated_at = chrono::Utc::now().to_rfc3339();
+            updated_task = Some(cur_task.clone());
         }
 
         if let Some(t) = updated_task {
@@ -1862,10 +1852,10 @@ fn spawn_planning(
                     "Task {} plan generated. Awaiting user approval before execution.",
                     task_id_clone
                 ));
-            } else if t.state == TaskState::Failed {
-                if let Some(ref err) = t.error {
-                    orch.emit_log(&format!("Task {} planning failed: {}", task_id_clone, err));
-                }
+            } else if t.state == TaskState::Failed
+                && let Some(ref err) = t.error
+            {
+                orch.emit_log(&format!("Task {} planning failed: {}", task_id_clone, err));
             }
         }
     });
@@ -1960,16 +1950,16 @@ async fn launch_execution(
             cancel_rx,
         ));
 
-        if let Err(e) = loop_handle.await {
-            if e.is_panic() {
-                let message = "Orchestration stopped unexpectedly due to an internal error.";
-                fail_task(&orch_clone, &supervisor_task_id, message).await;
-                let orch = orch_clone.lock().await;
-                orch.emit_log(&format!(
-                    "Task {} internal orchestration error: {}",
-                    supervisor_task_id, e
-                ));
-            }
+        if let Err(e) = loop_handle.await
+            && e.is_panic()
+        {
+            let message = "Orchestration stopped unexpectedly due to an internal error.";
+            fail_task(&orch_clone, &supervisor_task_id, message).await;
+            let orch = orch_clone.lock().await;
+            orch.emit_log(&format!(
+                "Task {} internal orchestration error: {}",
+                supervisor_task_id, e
+            ));
         }
     });
 
@@ -2065,7 +2055,7 @@ async fn run_orchestration_loop(
         let orch = orch_lock.lock().await;
         orch.current_task
             .as_ref()
-            .map_or(false, |t| t.id == task_id && t.task_graph.is_some())
+            .is_some_and(|t| t.id == task_id && t.task_graph.is_some())
     };
 
     if has_graph {
@@ -2144,10 +2134,10 @@ async fn capture_task_baseline(
         .insert(task_id.to_string(), result.entries);
     // Persist the baseline immediately so an interrupted task can still
     // attribute its changes after a restart.
-    if let Some(cur) = orch.current_task.clone() {
-        if cur.id == task_id {
-            orch.save_task_to_disk(&cur);
-        }
+    if let Some(cur) = orch.current_task.clone()
+        && cur.id == task_id
+    {
+        orch.save_task_to_disk(&cur);
     }
     Ok(())
 }
@@ -2190,6 +2180,9 @@ async fn run_graph_orchestration_loop(
     task_id: String,
     mut cancel_rx: watch::Receiver<bool>,
 ) {
+    // Task-level review rounds so far. The recovery budget counts these, so a
+    // reviewer that keeps rejecting the result eventually stops the task.
+    let mut review_round: u32 = 0;
     loop {
         if *cancel_rx.borrow() {
             return;
@@ -2263,10 +2256,10 @@ async fn run_graph_orchestration_loop(
                         let result =
                             snapshot_project(&project_root, &orch.config.ignored_dirs).await;
                         let task_changes = diff_snapshots(&baseline, &result.entries);
-                        if let Some(ref mut cur) = orch.current_task {
-                            if cur.id == task_id {
-                                cur.task_level_changes = Some(task_changes);
-                            }
+                        if let Some(ref mut cur) = orch.current_task
+                            && cur.id == task_id
+                        {
+                            cur.task_level_changes = Some(task_changes);
                         }
                     }
                     orch.task_baselines.remove(&task_id);
@@ -2344,11 +2337,11 @@ async fn run_graph_orchestration_loop(
             }
 
             let mut verifications = Vec::new();
-            if let Some(ref cmd_str) = verif_cmd {
-                if !cmd_str.trim().is_empty() {
-                    let v_res = run_verification_command(cmd_str, &project_root).await;
-                    verifications.push(v_res);
-                }
+            if let Some(ref cmd_str) = verif_cmd
+                && !cmd_str.trim().is_empty()
+            {
+                let v_res = run_verification_command(cmd_str, &project_root).await;
+                verifications.push(v_res);
             }
 
             if !verifications.is_empty() {
@@ -2387,10 +2380,10 @@ async fn run_graph_orchestration_loop(
                         changes.deleted.len()
                     ))
                 };
-                if let Some(ref mut cur) = orch.current_task {
-                    if cur.id == task_id {
-                        cur.task_level_changes = Some(changes.clone());
-                    }
+                if let Some(ref mut cur) = orch.current_task
+                    && cur.id == task_id
+                {
+                    cur.task_level_changes = Some(changes.clone());
                 }
                 (changes, summary)
             };
@@ -2461,11 +2454,12 @@ async fn run_graph_orchestration_loop(
             }
 
             // Build ExecutionReport and evaluate with recovery policy
+            review_round += 1;
             let report = crate::recovery_policy::ExecutionReport {
                 task_description: user_task.clone(),
                 acceptance_criteria: plan.acceptance_criteria.clone(),
-                iteration: 1, // Task-level review happens once per task
-                max_iterations: max_iterations,
+                iteration: review_round,
+                max_iterations,
                 executor_result: Some(task_level_exec.clone()),
                 verification_results: verifications.clone(),
                 reviewer_response: Some(review_res.clone()),
@@ -2511,9 +2505,7 @@ async fn run_graph_orchestration_loop(
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
                         cur.planning_context = Some(hint);
                         if let Some(ref mut g) = cur.task_graph {
-                            for c in g.components.iter_mut() {
-                                let _ = c.transition_to(ComponentState::Pending);
-                            }
+                            g.reset_for_rerun();
                         }
                     })
                     .await;
@@ -2533,9 +2525,7 @@ async fn run_graph_orchestration_loop(
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
                         cur.planning_context = Some(hint);
                         if let Some(ref mut g) = cur.task_graph {
-                            for c in g.components.iter_mut() {
-                                let _ = c.transition_to(ComponentState::Pending);
-                            }
+                            g.reset_for_rerun();
                         }
                     })
                     .await;
@@ -2552,9 +2542,7 @@ async fn run_graph_orchestration_loop(
                     // Restart components for additional verification
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
                         if let Some(ref mut g) = cur.task_graph {
-                            for c in g.components.iter_mut() {
-                                let _ = c.transition_to(ComponentState::Pending);
-                            }
+                            g.reset_for_rerun();
                         }
                     })
                     .await;
@@ -2601,10 +2589,10 @@ async fn run_graph_orchestration_loop(
                 if let Some(baseline) = baseline {
                     let result = snapshot_project(&project_root, &orch.config.ignored_dirs).await;
                     let task_changes = diff_snapshots(&baseline, &result.entries);
-                    if let Some(ref mut cur) = orch.current_task {
-                        if cur.id == task_id {
-                            cur.task_level_changes = Some(task_changes);
-                        }
+                    if let Some(ref mut cur) = orch.current_task
+                        && cur.id == task_id
+                    {
+                        cur.task_level_changes = Some(task_changes);
                     }
                 }
                 orch.task_baselines.remove(&task_id);
@@ -2655,15 +2643,15 @@ async fn run_graph_orchestration_loop(
             let cid = comp_id.clone();
             update_and_persist_task(&orch_lock, &task_id, |cur| {
                 let _ = cur.transition_to(TaskState::Executing);
-                if let Some(ref mut g) = cur.task_graph {
-                    if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                        // If component is Pending, transition to Ready first
-                        if c.state == ComponentState::Pending {
-                            let _ = c.transition_to(ComponentState::Ready);
-                        }
-                        // Transition to Running
-                        let _ = c.transition_to(ComponentState::Running);
+                if let Some(ref mut g) = cur.task_graph
+                    && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                {
+                    // If component is Pending, transition to Ready first
+                    if c.state == ComponentState::Pending {
+                        let _ = c.transition_to(ComponentState::Ready);
                     }
+                    // Transition to Running
+                    let _ = c.transition_to(ComponentState::Running);
                 }
             })
             .await;
@@ -2735,11 +2723,11 @@ async fn run_graph_orchestration_loop(
                 Err(e) => {
                     let cid = comp_id.clone();
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
-                        if let Some(ref mut g) = cur.task_graph {
-                            if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                                let _ = c.transition_to(ComponentState::Failed);
-                                c.error = Some(e.clone());
-                            }
+                        if let Some(ref mut g) = cur.task_graph
+                            && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                        {
+                            let _ = c.transition_to(ComponentState::Failed);
+                            c.error = Some(e.clone());
                         }
                     })
                     .await;
@@ -2747,20 +2735,8 @@ async fn run_graph_orchestration_loop(
                 }
             };
 
-            // Apply managed executor instructions (predictable, traceable). Does not modify project files.
-            let prompt = {
-                let block = {
-                    let orch = orch_lock.lock().await;
-                    orch.applied_instruction_block(&project_root, "executor")
-                };
-                if block.text.trim().is_empty() {
-                    prompt
-                } else {
-                    format!("{}\n\n---\n\n{}", block.text.trim(), prompt)
-                }
-            };
-
-            // Apply user-selected skills to the executor prompt (after instructions).
+            // Each block is prepended, so apply skills first: managed
+            // instructions are prepended last and therefore lead the prompt.
             let prompt = {
                 let block = {
                     let orch = orch_lock.lock().await;
@@ -2770,6 +2746,19 @@ async fn run_graph_orchestration_loop(
                         .map(|t| t.selected_skill_ids.clone())
                         .unwrap_or_default();
                     orch.applied_skill_block(&skill_ids, "executor")
+                };
+                if block.text.trim().is_empty() {
+                    prompt
+                } else {
+                    format!("{}\n\n---\n\n{}", block.text.trim(), prompt)
+                }
+            };
+
+            // Managed executor instructions (predictable, traceable). Does not modify project files.
+            let prompt = {
+                let block = {
+                    let orch = orch_lock.lock().await;
+                    orch.applied_instruction_block(&project_root, "executor")
                 };
                 if block.text.trim().is_empty() {
                     prompt
@@ -2827,11 +2816,11 @@ async fn run_graph_orchestration_loop(
                     let _ =
                         orch.emit_lifecycle_event(&task_id, Some(comp_iteration), &terminal_event);
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
-                        if let Some(ref mut g) = cur.task_graph {
-                            if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                                let _ = c.transition_to(ComponentState::Failed);
-                                c.error = Some(e.clone());
-                            }
+                        if let Some(ref mut g) = cur.task_graph
+                            && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                        {
+                            let _ = c.transition_to(ComponentState::Failed);
+                            c.error = Some(e.clone());
                         }
                     })
                     .await;
@@ -2908,21 +2897,21 @@ async fn run_graph_orchestration_loop(
                 let cid = comp_id.clone();
                 update_and_persist_task(&orch_lock, &task_id, |cur| {
                     let _ = cur.transition_to(TaskState::Verifying);
-                    if let Some(ref mut g) = cur.task_graph {
-                        if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                            let _ = c.transition_to(ComponentState::Verifying);
-                        }
+                    if let Some(ref mut g) = cur.task_graph
+                        && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                    {
+                        let _ = c.transition_to(ComponentState::Verifying);
                     }
                 })
                 .await;
             }
 
             let mut verifications = Vec::new();
-            if let Some(ref cmd_str) = verif_cmd {
-                if !cmd_str.trim().is_empty() {
-                    let v_res = run_verification_command(cmd_str, &project_root).await;
-                    verifications.push(v_res);
-                }
+            if let Some(ref cmd_str) = verif_cmd
+                && !cmd_str.trim().is_empty()
+            {
+                let v_res = run_verification_command(cmd_str, &project_root).await;
+                verifications.push(v_res);
             }
 
             if !verifications.is_empty() {
@@ -2963,11 +2952,11 @@ async fn run_graph_orchestration_loop(
                 Err(e) => {
                     let cid = comp_id.clone();
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
-                        if let Some(ref mut g) = cur.task_graph {
-                            if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                                let _ = c.transition_to(ComponentState::Failed);
-                                c.error = Some(e.clone());
-                            }
+                        if let Some(ref mut g) = cur.task_graph
+                            && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                        {
+                            let _ = c.transition_to(ComponentState::Failed);
+                            c.error = Some(e.clone());
                         }
                     })
                     .await;
@@ -3012,10 +3001,10 @@ async fn run_graph_orchestration_loop(
                     let cid = comp_id.clone();
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
                         cur.iterations.push(iter_record);
-                        if let Some(ref mut g) = cur.task_graph {
-                            if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                                let _ = c.transition_to(ComponentState::Completed);
-                            }
+                        if let Some(ref mut g) = cur.task_graph
+                            && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                        {
+                            let _ = c.transition_to(ComponentState::Completed);
                         }
                     })
                     .await;
@@ -3030,10 +3019,10 @@ async fn run_graph_orchestration_loop(
                     let cid = comp_id.clone();
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
                         cur.iterations.push(iter_record);
-                        if let Some(ref mut g) = cur.task_graph {
-                            if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                                let _ = c.transition_to(ComponentState::Retrying);
-                            }
+                        if let Some(ref mut g) = cur.task_graph
+                            && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                        {
+                            let _ = c.transition_to(ComponentState::Retrying);
                         }
                     })
                     .await;
@@ -3050,10 +3039,10 @@ async fn run_graph_orchestration_loop(
                     let cid = comp_id.clone();
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
                         cur.iterations.push(iter_record);
-                        if let Some(ref mut g) = cur.task_graph {
-                            if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                                let _ = c.transition_to(ComponentState::Retrying);
-                            }
+                        if let Some(ref mut g) = cur.task_graph
+                            && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                        {
+                            let _ = c.transition_to(ComponentState::Retrying);
                         }
                     })
                     .await;
@@ -3066,10 +3055,10 @@ async fn run_graph_orchestration_loop(
                     let cid = comp_id.clone();
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
                         cur.iterations.push(iter_record);
-                        if let Some(ref mut g) = cur.task_graph {
-                            if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                                let _ = c.transition_to(ComponentState::Retrying);
-                            }
+                        if let Some(ref mut g) = cur.task_graph
+                            && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                        {
+                            let _ = c.transition_to(ComponentState::Retrying);
                         }
                     })
                     .await;
@@ -3081,10 +3070,10 @@ async fn run_graph_orchestration_loop(
                     let cid = comp_id.clone();
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
                         cur.iterations.push(iter_record);
-                        if let Some(ref mut g) = cur.task_graph {
-                            if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                                let _ = c.transition_to(ComponentState::Failed);
-                            }
+                        if let Some(ref mut g) = cur.task_graph
+                            && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                        {
+                            let _ = c.transition_to(ComponentState::Failed);
                         }
                     })
                     .await;
@@ -3096,10 +3085,10 @@ async fn run_graph_orchestration_loop(
                     let cid = comp_id.clone();
                     update_and_persist_task(&orch_lock, &task_id, |cur| {
                         cur.iterations.push(iter_record);
-                        if let Some(ref mut g) = cur.task_graph {
-                            if let Some(c) = g.components.iter_mut().find(|c| c.id == cid) {
-                                let _ = c.transition_to(ComponentState::Failed);
-                            }
+                        if let Some(ref mut g) = cur.task_graph
+                            && let Some(c) = g.components.iter_mut().find(|c| c.id == cid)
+                        {
+                            let _ = c.transition_to(ComponentState::Failed);
                         }
                     })
                     .await;
@@ -3203,20 +3192,8 @@ async fn run_flat_orchestration_loop(
             }
         };
 
-        // Apply managed executor instructions (predictable, traceable). Does not modify project files.
-        let prompt = {
-            let block = {
-                let orch = orch_lock.lock().await;
-                orch.applied_instruction_block(&task.project_root, "executor")
-            };
-            if block.text.trim().is_empty() {
-                prompt
-            } else {
-                format!("{}\n\n---\n\n{}", block.text.trim(), prompt)
-            }
-        };
-
-        // Apply user-selected skills to the executor prompt (after instructions).
+        // Each block is prepended, so apply skills first: managed
+        // instructions are prepended last and therefore lead the prompt.
         let prompt = {
             let block = {
                 let orch = orch_lock.lock().await;
@@ -3226,6 +3203,19 @@ async fn run_flat_orchestration_loop(
                     .map(|t| t.selected_skill_ids.clone())
                     .unwrap_or_default();
                 orch.applied_skill_block(&skill_ids, "executor")
+            };
+            if block.text.trim().is_empty() {
+                prompt
+            } else {
+                format!("{}\n\n---\n\n{}", block.text.trim(), prompt)
+            }
+        };
+
+        // Managed executor instructions (predictable, traceable). Does not modify project files.
+        let prompt = {
+            let block = {
+                let orch = orch_lock.lock().await;
+                orch.applied_instruction_block(&task.project_root, "executor")
             };
             if block.text.trim().is_empty() {
                 prompt
@@ -3400,11 +3390,11 @@ async fn run_flat_orchestration_loop(
         }
 
         let mut verifications = Vec::new();
-        if let Some(ref cmd_str) = verif_cmd {
-            if !cmd_str.trim().is_empty() {
-                let v_res = run_verification_command(cmd_str, &task.project_root).await;
-                verifications.push(v_res);
-            }
+        if let Some(ref cmd_str) = verif_cmd
+            && !cmd_str.trim().is_empty()
+        {
+            let v_res = run_verification_command(cmd_str, &task.project_root).await;
+            verifications.push(v_res);
         }
 
         // Emit verification completion event
@@ -3644,10 +3634,10 @@ async fn fail_task(orch_lock: &SharedOrchestrator, task_id: &str, error_msg: &st
         if let Some(baseline) = baseline {
             let result = snapshot_project(&project_root, &orch.config.ignored_dirs).await;
             let task_changes = diff_snapshots(&baseline, &result.entries);
-            if let Some(ref mut cur) = orch.current_task {
-                if cur.id == task_id {
-                    cur.task_level_changes = Some(task_changes);
-                }
+            if let Some(ref mut cur) = orch.current_task
+                && cur.id == task_id
+            {
+                cur.task_level_changes = Some(task_changes);
             }
         }
         orch.task_baselines.remove(task_id);
@@ -3670,5 +3660,200 @@ async fn fail_task(orch_lock: &SharedOrchestrator, task_id: &str, error_msg: &st
         orch.save_task_to_disk(&s);
         orch.emit_update(&s);
         orch.emit_log(&format!("Task {} failed: {}", task_id, error_msg));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::scratch_dir;
+    use std::time::Duration;
+
+    fn shared_orchestrator(label: &str, scenario: &str) -> SharedOrchestrator {
+        let root = scratch_dir(label);
+        let mut orch = Orchestrator::new_isolated(
+            None,
+            root.join("history"),
+            root.join("provider_config.json"),
+        );
+        orch.configure_providers(ProviderConfigInput {
+            planner_type: Some("test".into()),
+            executor_type: Some("test".into()),
+            test_planner_scenario: Some(scenario.into()),
+            max_iterations: Some(3),
+            ..Default::default()
+        })
+        .expect("configure test providers");
+        Arc::new(tokio::sync::Mutex::new(orch))
+    }
+
+    /// Polls the current task until `pred` holds. Panics on timeout, which is
+    /// how a non-terminating retry loop shows up in this test.
+    async fn wait_for_state(
+        orch_lock: &SharedOrchestrator,
+        pred: impl Fn(&TaskState) -> bool,
+    ) -> TaskState {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let state = orch_lock
+                    .lock()
+                    .await
+                    .current_task
+                    .as_ref()
+                    .map(|t| t.state);
+                if let Some(state) = state
+                    && pred(&state)
+                {
+                    return state;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("task never reached the expected state (retry loop not terminating?)")
+    }
+
+    #[tokio::test]
+    async fn task_level_rejection_stops_when_retry_budget_is_spent() {
+        let orch_lock = shared_orchestrator("task_level_budget", "tasklevelneedschanges");
+        let project = scratch_dir("task_level_budget_project");
+
+        let record = start_task(
+            orch_lock.clone(),
+            "Implement a three-step change".to_string(),
+            project.to_string_lossy().into_owned(),
+        )
+        .await
+        .expect("start task");
+        wait_for_state(&orch_lock, |s| *s == TaskState::AwaitingApproval).await;
+        approve_plan(orch_lock.clone(), record.id.clone())
+            .await
+            .expect("approve plan");
+
+        let state = wait_for_state(&orch_lock, |s| s.is_terminal()).await;
+        assert_eq!(state, TaskState::Failed);
+
+        let orch = orch_lock.lock().await;
+        let task = orch
+            .task_history
+            .get(&record.id)
+            .expect("terminal task recorded in history");
+        let error = task.error.clone().unwrap_or_default();
+        assert!(
+            error.contains("RetryBudgetExhausted"),
+            "expected budget exhaustion, got: {error}"
+        );
+        // Three task-level rounds of three components each: a rejected round
+        // must actually re-run the components, not just re-review them.
+        assert!(
+            task.iterations.len() >= 9,
+            "components were not re-executed on rejected rounds: {} executions",
+            task.iterations.len()
+        );
+    }
+
+    /// Serves one canned OpenAI-style reply on a loopback port.
+    fn serve_once(body: String) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                let count = socket.read(&mut chunk).unwrap();
+                if count == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..count]);
+                let text = String::from_utf8_lossy(&request).into_owned();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .and_then(|v| v.trim().parse::<usize>().ok())
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).unwrap();
+        });
+        format!("http://{address}/v1")
+    }
+
+    /// Regression: the cloud planner must record its usage on the shared tracker
+    /// and attribute it to the task. Before the fix, `create_planner` never
+    /// attached the tracker or any context, so planning usage was never recorded.
+    #[tokio::test]
+    async fn cloud_planning_usage_is_recorded_against_the_task() {
+        let plan = serde_json::json!({
+            "summary": "Implement feature",
+            "steps": ["Edit source"],
+            "acceptance_criteria": ["Tests pass"]
+        })
+        .to_string();
+        let reply = serde_json::json!({
+            "id": "plan-1",
+            "model": "reported-model",
+            "choices": [{"message": {"content": plan}}],
+            "usage": {"prompt_tokens": 31, "completion_tokens": 9, "total_tokens": 40}
+        })
+        .to_string();
+        let endpoint = serve_once(reply);
+
+        let root = scratch_dir("cloud_usage_attribution");
+        let mut orch = Orchestrator::new_isolated(
+            None,
+            root.join("history"),
+            root.join("provider_config.json"),
+        );
+        orch.configure_providers(ProviderConfigInput {
+            planner_type: Some("cloud_http".into()),
+            cloud_endpoint: Some(endpoint),
+            cloud_model: Some("configured-model".into()),
+            executor_type: Some("test".into()),
+            max_iterations: Some(3),
+            ..Default::default()
+        })
+        .expect("configure cloud planner");
+        let tracker = Arc::new(StdMutex::new(TokenUsageTracker::new(
+            root.join("usage.json"),
+        )));
+        orch.set_token_usage_tracker(Some(tracker.clone()));
+        let orch_lock: SharedOrchestrator = Arc::new(tokio::sync::Mutex::new(orch));
+        let project = scratch_dir("cloud_usage_attribution_project");
+
+        let record = start_task(
+            orch_lock.clone(),
+            "Implement a change".to_string(),
+            project.to_string_lossy().into_owned(),
+        )
+        .await
+        .expect("start task");
+        wait_for_state(&orch_lock, |s| *s == TaskState::AwaitingApproval).await;
+
+        let guard = tracker.lock().unwrap();
+        let plan_record = guard
+            .get_all_records()
+            .iter()
+            .find(|r| r.operation_type == "plan")
+            .expect("planning usage recorded on the shared tracker")
+            .clone();
+        assert_eq!(plan_record.usage.total_tokens, Some(40));
+        assert_eq!(
+            plan_record.context.task_id.as_deref(),
+            Some(record.id.as_str()),
+            "planning usage must be attributed to the task"
+        );
     }
 }

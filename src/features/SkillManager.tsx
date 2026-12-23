@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Icon } from "../components/Icon";
+import "./features.css";
 
 type SkillSource = "managed" | "imported" | "discovered";
 
@@ -91,6 +93,37 @@ function splitList(value: string): string[] {
     .filter(Boolean);
 }
 
+// A save error that names a field is shown under that field; anything else above the form actions.
+type FormField = "name" | "description" | "content" | "form";
+const FIELD_HINTS: [string, FormField][] = [
+  ["description", "description"],
+  ["name", "name"],
+  ["content", "content"],
+];
+
+function fieldOf(message: string): FormField {
+  const lower = message.toLowerCase();
+  return FIELD_HINTS.find(([word]) => lower.includes(word))?.[1] ?? "form";
+}
+
+function FieldError({ message }: { message: string }) {
+  return (
+    <p className="inline-error" role="alert">
+      <Icon name="alert-circle" />
+      <span>Error: {message}</span>
+    </p>
+  );
+}
+
+const SOURCE_CHIP: Record<SkillSource, string> = {
+  managed: "chip",
+  imported: "chip",
+  discovered: "chip",
+};
+
+const DISCOVERED_NOTICE =
+  "Discovered skills are read-only references. Import one to edit and enable it in Archify.";
+
 function issueCount(record: SkillRecord, level: string): number {
   return record.validation_issues.filter((i) => i.level === level).length;
 }
@@ -112,6 +145,10 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
   const [preview, setPreview] = useState<AppliedSkillBlock | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "enabled" | "disabled">("all");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const uid = useId();
+  const errorField = formError ? fieldOf(formError) : null;
 
   const selected = useMemo(
     () => items.find((i) => i.id === selectedId) ?? null,
@@ -162,13 +199,12 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
     setPreview(null);
     setNotice(null);
     setError(null);
+    setFormError(null);
   }
 
   function startEdit(record: SkillRecord) {
     if (!record.managed) {
-      setNotice(
-        "Discovered skills are read-only references. Import one to edit and enable it in Archify.",
-      );
+      setNotice(DISCOVERED_NOTICE);
       return;
     }
     setEditingId(record.id);
@@ -185,11 +221,13 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
     setPreview(null);
     setNotice(null);
     setError(null);
+    setFormError(null);
   }
 
   async function save() {
     setSaving(true);
     setError(null);
+    setFormError(null);
     setNotice(null);
     try {
       const payload = {
@@ -217,7 +255,7 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
       });
       await refresh();
     } catch (e) {
-      setError(errMsg(e));
+      setFormError(errMsg(e));
     } finally {
       setSaving(false);
     }
@@ -258,11 +296,12 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
   async function doImport(path?: string) {
     const sourcePath = (path ?? importPath).trim();
     if (!sourcePath) {
-      setError("Enter a path to a SKILL.md file or a skill directory to import.");
+      setImportError("Enter a path to a SKILL.md file or a skill directory to import.");
       return;
     }
     setImporting(true);
     setError(null);
+    setImportError(null);
     setNotice(null);
     try {
       const imported = await invoke<SkillRecord>("import_skill", { sourcePath });
@@ -272,7 +311,7 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
       setEditingId(null);
       await refresh();
     } catch (e) {
-      setError(errMsg(e));
+      setImportError(errMsg(e));
     } finally {
       setImporting(false);
     }
@@ -299,421 +338,473 @@ export default function SkillManager({ projectRoot, onClose }: Props) {
 
   const activePreviewCount = selectedForPreview.length;
 
+  const id = (name: string) => `${uid}-${name}`;
+
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-        padding: 12,
-        height: "100%",
-        overflow: "auto",
-        color: "#e5e7eb",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <div>
-          <strong>Skills Manager</strong>
-          <div style={{ fontSize: 12, color: "#858895" }}>
+    <div className="fm">
+      <header className="config-modal-header fm-header">
+        <div className="fm-heading">
+          <h2>Skills Manager</h2>
+          <p className="muted-note">
             Skills are reusable, task-specific procedures stored as SKILL.md files (Agent Skills
             format). They are separate from instructions and are never applied unless explicitly
             selected for a task.
-          </div>
+          </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-          <button onClick={startCreate}>New Skill</button>
-          <button onClick={() => void refresh()} disabled={loading}>
+        <div className="fm-header-actions">
+          <button type="button" className="secondary-button small" onClick={startCreate}>
+            <Icon name="plus" />
+            New Skill
+          </button>
+          <button
+            type="button"
+            className="ghost-button small"
+            onClick={() => void refresh()}
+            disabled={loading}
+            aria-busy={loading || undefined}
+          >
+            {loading ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" />}
             {loading ? "Loading…" : "Refresh"}
           </button>
-          {onClose && <button onClick={onClose}>Close</button>}
+          {onClose && (
+            <button type="button" className="icon-button small" onClick={onClose} aria-label="Close" title="Close">
+              <Icon name="x" />
+            </button>
+          )}
         </div>
-      </div>
+      </header>
 
-      {error && <div style={{ color: "#ff8a8a", fontSize: 12 }}>Error: {error}</div>}
-      {notice && <div style={{ color: "#8ad1ff", fontSize: 12 }}>{notice}</div>}
-
-      <div
-        style={{
-          border: "1px solid #2b2d35",
-          borderRadius: 8,
-          padding: 10,
-          display: "flex",
-          gap: 8,
-          flexWrap: "wrap",
-          alignItems: "center",
-        }}
-      >
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search name, description, category, tag"
-          style={{ flex: "1 1 240px" }}
-        />
-        <select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
-          <option value="all">all skills</option>
-          <option value="enabled">enabled only</option>
-          <option value="disabled">disabled only</option>
-        </select>
-        <span style={{ fontSize: 12, color: "#858895" }}>
-          {visibleItems.length} of {items.length}
-          {projectRoot ? " · includes project discoveries" : " · open a project to discover skills"}
-        </span>
-      </div>
-
-      <div
-        style={{
-          border: "1px solid #2b2d35",
-          borderRadius: 8,
-          padding: 10,
-          display: "flex",
-          gap: 8,
-          flexWrap: "wrap",
-          alignItems: "center",
-        }}
-      >
-        <span style={{ fontSize: 12, color: "#858895" }}>Import existing skill</span>
-        <input
-          value={importPath}
-          onChange={(e) => setImportPath(e.target.value)}
-          placeholder="Path to a SKILL.md or skill directory"
-          style={{ flex: "1 1 320px" }}
-        />
-        <button onClick={() => void doImport()} disabled={importing}>
-          {importing ? "Importing…" : "Import"}
-        </button>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "340px 1fr", gap: 12, minHeight: 360 }}>
-        <div style={{ border: "1px solid #2b2d35", borderRadius: 8, padding: 8, overflow: "auto", maxHeight: "60vh" }}>
-          {loading && items.length === 0 ? (
-            <div style={{ fontSize: 12, color: "#858895" }}>Loading skills…</div>
-          ) : null}
-          {!loading && visibleItems.length === 0 ? (
-            <div style={{ fontSize: 12, color: "#858895", lineHeight: 1.5 }}>
-              {items.length === 0
-                ? "No skills yet. Create a procedure or import an existing SKILL.md."
-                : "No skills match this search/filter."}
-              {projectRoot ? (
-                <div style={{ marginTop: 6 }}>
-                  Project skills in <code>.agents/skills</code> and <code>.claude/skills</code> appear
-                  here as read-only discoveries.
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-          {visibleItems.map((record) => {
-            const errors = issueCount(record, "error");
-            const warnings = issueCount(record, "warning");
-            return (
-              <div
-                key={record.id}
-                style={{
-                  border: "1px solid #333741",
-                  borderRadius: 6,
-                  padding: 8,
-                  marginBottom: 8,
-                  background: selectedId === record.id ? "#1d2230" : "#18191e",
-                  opacity: record.enabled ? 1 : 0.7,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <button
-                    onClick={() => {
-                      setSelectedId(record.id);
-                      setPreview(null);
-                    }}
-                    style={{
-                      textAlign: "left",
-                      background: "transparent",
-                      border: 0,
-                      color: "inherit",
-                      padding: 0,
-                      flex: 1,
-                    }}
-                  >
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>
-                      {record.name}{" "}
-                      <span
-                        style={{
-                          fontSize: 10,
-                          color:
-                            record.source === "discovered"
-                              ? "#b8a46a"
-                              : record.source === "imported"
-                                ? "#8ad1ff"
-                                : "#9be28a",
-                        }}
-                      >
-                        {record.source}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 11, color: "#858895" }}>
-                      {record.category || "uncategorized"} ·{" "}
-                      {record.enabled ? "enabled" : "disabled"}
-                      {record.supported_agents.length
-                        ? ` · ${record.supported_agents.join(", ")}`
-                        : " · all agents"}
-                    </div>
-                    {record.description ? (
-                      <div style={{ fontSize: 11, color: "#a9adba", marginTop: 2 }}>
-                        {record.description}
-                      </div>
-                    ) : null}
-                    {errors || warnings ? (
-                      <div style={{ fontSize: 11, marginTop: 3 }}>
-                        {errors ? <span style={{ color: "#ff8a8a" }}>{errors} error(s) </span> : null}
-                        {warnings ? (
-                          <span style={{ color: "#ffcc80" }}>{warnings} warning(s)</span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </button>
-                  {record.managed ? (
-                    <input
-                      type="checkbox"
-                      title="Select for application preview"
-                      checked={selectedForPreview.includes(record.id)}
-                      onChange={() => togglePreviewSelection(record.id)}
-                    />
-                  ) : null}
-                </div>
-                <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                  <button onClick={() => startEdit(record)}>
-                    {record.managed ? "Edit" : "Import to edit"}
-                  </button>
-                  {record.managed ? (
-                    <button onClick={() => void toggleEnabled(record)}>
-                      {record.enabled ? "Disable" : "Enable"}
-                    </button>
-                  ) : null}
-                  {record.managed ? (
-                    <button onClick={() => setConfirmDeleteId(record.id)}>Delete</button>
-                  ) : null}
-                  {!record.managed && record.source_path ? (
-                    <button
-                      onClick={() =>
-                        void doImport(record.directory ?? record.source_path ?? "")
-                      }
-                      disabled={importing}
-                    >
-                      Import
-                    </button>
-                  ) : null}
-                </div>
-                {confirmDeleteId === record.id && (
-                  <div style={{ marginTop: 6, fontSize: 12, color: "#ffcc80" }}>
-                    Delete this skill and its managed SKILL.md directory?
-                    <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-                      <button onClick={() => void doDelete(record.id)}>Confirm Delete</button>
-                      <button onClick={() => setConfirmDeleteId(null)}>Cancel</button>
-                    </div>
-                  </div>
-                )}
-                {record.read_error && (
-                  <div style={{ fontSize: 11, color: "#ff8a8a", marginTop: 4 }}>
-                    {record.read_error}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ border: "1px solid #2b2d35", borderRadius: 8, padding: 10 }}>
-            <div style={{ fontWeight: 600, marginBottom: 8 }}>
-              {editingId ? "Edit Skill" : "Create Skill"}
-            </div>
-            <div style={{ display: "grid", gap: 8 }}>
-              <label>
-                Name (lowercase letters, numbers, -, _, .)
-                <input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. tdd"
-                  style={{ width: "100%" }}
-                />
-              </label>
-              <label>
-                Description (when should an agent use this?)
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  rows={2}
-                  style={{ width: "100%" }}
-                />
-              </label>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <label>
-                  Category
-                  <input
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
-                    placeholder="engineering"
-                    style={{ width: "100%" }}
-                  />
-                </label>
-                <label>
-                  Tags (comma-separated)
-                  <input
-                    value={form.tags}
-                    onChange={(e) => setForm({ ...form, tags: e.target.value })}
-                    placeholder="testing, workflow"
-                    style={{ width: "100%" }}
-                  />
-                </label>
-              </div>
-              <label>
-                Supported agents (comma-separated; empty = all)
-                <input
-                  value={form.supported_agents}
-                  onChange={(e) => setForm({ ...form, supported_agents: e.target.value })}
-                  placeholder={AGENT_OPTIONS.join(", ")}
-                  style={{ width: "100%" }}
-                />
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={form.enabled}
-                  onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-                />{" "}
-                Enabled
-              </label>
-              <label>
-                Procedure / Markdown body
-                <textarea
-                  value={form.content}
-                  onChange={(e) => setForm({ ...form, content: e.target.value })}
-                  rows={12}
-                  style={{ width: "100%", fontFamily: "monospace" }}
-                  placeholder={"# Procedure\n\n1. Inspect the code.\n2. Make the change.\n3. Verify."}
-                />
-              </label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button onClick={() => void save()} disabled={saving}>
-                  {saving ? "Saving…" : editingId ? "Save Changes" : "Create"}
-                </button>
-                <button
-                  onClick={() => {
-                    setEditingId(null);
-                    setForm(EMPTY_FORM);
-                  }}
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
+      <div className="fm-body">
+        {error && (
+          <div className="inline-error" role="alert">
+            <Icon name="alert-circle" />
+            <span>Error: {error}</span>
           </div>
+        )}
+        {notice && (
+          <p className={notice === DISCOVERED_NOTICE ? "fm-info" : "inline-success"} role="status">
+            {notice}
+          </p>
+        )}
 
-          <div style={{ border: "1px solid #2b2d35", borderRadius: 8, padding: 10 }}>
-            <div style={{ fontWeight: 600, marginBottom: 8 }}>Skill Preview</div>
-            {selected ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <strong style={{ fontSize: 13 }}>{selected.name}</strong>
-                  <span style={{ fontSize: 11, color: "#858895" }}>
-                    {selected.source} · {selected.category || "uncategorized"}
-                  </span>
-                  {selected.managed ? <button onClick={() => startEdit(selected)}>Edit</button> : null}
-                  {!selected.managed && selected.source_path ? (
-                    <button
-                      onClick={() =>
-                        void doImport(selected.directory ?? selected.source_path ?? "")
-                      }
-                    >
-                      Import into library
-                    </button>
-                  ) : null}
-                </div>
-                <div style={{ fontSize: 12, color: "#a9adba" }}>{selected.description || "(no description)"}</div>
-                <div style={{ fontSize: 11, color: "#858895" }}>
-                  agents: {selected.supported_agents.join(", ") || "all"}
-                  {selected.tags.length ? ` · tags: ${selected.tags.join(", ")}` : ""}
-                </div>
-                {selected.directory ? (
-                  <div style={{ fontSize: 11, color: "#858895", wordBreak: "break-all" }}>
-                    directory: {selected.directory}
-                  </div>
+        <div className="fm-toolbar">
+          <div className="fm-toolbar-row">
+            <div className="fm-search">
+              <Icon name="search" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, description, category, tag"
+                aria-label="Search skills"
+              />
+            </div>
+            <select
+              value={filter}
+              onChange={(e) => setFilter(e.target.value as typeof filter)}
+              aria-label="Filter skills"
+            >
+              <option value="all">all skills</option>
+              <option value="enabled">enabled only</option>
+              <option value="disabled">disabled only</option>
+            </select>
+            <span className="fm-count">
+              {visibleItems.length} of {items.length}
+              {projectRoot ? " · includes project discoveries" : " · open a project to discover skills"}
+            </span>
+          </div>
+        </div>
+
+        <div className="fm-toolbar">
+          <div className="fm-toolbar-row">
+            <label htmlFor={id("import")}>Import existing skill</label>
+            <input
+              id={id("import")}
+              value={importPath}
+              onChange={(e) => setImportPath(e.target.value)}
+              placeholder="Path to a SKILL.md or skill directory"
+              aria-invalid={importError ? true : undefined}
+            />
+            <button
+              type="button"
+              className="secondary-button small"
+              onClick={() => void doImport()}
+              disabled={importing}
+              aria-busy={importing || undefined}
+            >
+              {importing && <span className="spinner" aria-hidden="true" />}
+              {importing ? "Importing…" : "Import"}
+            </button>
+          </div>
+          {importError && <FieldError message={importError} />}
+        </div>
+
+        <div className="fm-layout">
+          <section className="fm-list-pane" aria-label="Skills">
+            {loading && items.length === 0 ? (
+              <div className="fm-list" aria-label="Loading skills">
+                {[0, 1, 2].map((i) => (
+                  <span key={i} className="skeleton fm-skeleton" />
+                ))}
+              </div>
+            ) : !loading && visibleItems.length === 0 ? (
+              <div className="empty-state fm-empty">
+                <span className="empty-state-icon">
+                  <Icon name="layers" />
+                </span>
+                <h3>{items.length === 0 ? "No skills yet" : "No matching skills"}</h3>
+                <p>
+                  {items.length === 0
+                    ? "No skills yet. Create a procedure or import an existing SKILL.md."
+                    : "No skills match this search/filter."}
+                </p>
+                {projectRoot ? (
+                  <p className="muted-note">
+                    Project skills in <code>.agents/skills</code> and <code>.claude/skills</code> appear
+                    here as read-only discoveries.
+                  </p>
                 ) : null}
-                {selected.validation_issues.length ? (
-                  <div>
-                    {selected.validation_issues.map((issue, index) => (
-                      <div
-                        key={`${issue.level}-${index}`}
-                        style={{
-                          fontSize: 12,
-                          color: issue.level === "error" ? "#ff8a8a" : "#ffcc80",
-                        }}
-                      >
-                        {issue.level}: {issue.message}
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-                <pre
-                  style={{
-                    whiteSpace: "pre-wrap",
-                    fontSize: 12,
-                    margin: 0,
-                    borderTop: "1px solid #2b2d35",
-                    paddingTop: 8,
-                    maxHeight: "30vh",
-                    overflow: "auto",
-                  }}
-                >
-                  {selected.content || "(empty procedure)"}
-                </pre>
               </div>
             ) : (
-              <div style={{ fontSize: 12, color: "#858895" }}>
-                Select a skill to preview its procedure, or edit the form above.
-              </div>
+              <ul className="fm-list">
+                {visibleItems.map((record) => {
+                  const errors = issueCount(record, "error");
+                  const warnings = issueCount(record, "warning");
+                  const isSelected = selectedId === record.id;
+                  return (
+                    <li
+                      key={record.id}
+                      className={`fm-row${isSelected ? " selected" : ""}${record.enabled ? "" : " is-disabled"}`}
+                    >
+                      <div className="fm-row-top">
+                        <button
+                          type="button"
+                          className="fm-row-main"
+                          aria-current={isSelected || undefined}
+                          onClick={() => {
+                            setSelectedId(record.id);
+                            setPreview(null);
+                          }}
+                        >
+                          <span className="fm-row-title">
+                            <span className="fm-row-name">{record.name}</span>
+                            <span className={SOURCE_CHIP[record.source]}>{record.source}</span>
+                            {!record.enabled && <span className="chip">Disabled</span>}
+                          </span>
+                          <span className="fm-row-meta">
+                            {record.category || "uncategorized"} ·{" "}
+                            {record.enabled ? "enabled" : "disabled"}
+                            {record.supported_agents.length
+                              ? ` · ${record.supported_agents.join(", ")}`
+                              : " · all agents"}
+                          </span>
+                          {record.description ? (
+                            <span className="fm-row-desc">{record.description}</span>
+                          ) : null}
+                          {errors || warnings ? (
+                            <span className="fm-row-flags">
+                              {errors ? <span className="chip danger">{errors} error(s)</span> : null}
+                              {warnings ? <span className="chip warning">{warnings} warning(s)</span> : null}
+                            </span>
+                          ) : null}
+                        </button>
+                        {record.managed ? (
+                          <input
+                            type="checkbox"
+                            title="Select for application preview"
+                            aria-label={`Select ${record.name} for application preview`}
+                            checked={selectedForPreview.includes(record.id)}
+                            onChange={() => togglePreviewSelection(record.id)}
+                          />
+                        ) : null}
+                      </div>
+                      <div className="fm-row-actions">
+                        <button type="button" className="ghost-button small" onClick={() => startEdit(record)}>
+                          {record.managed ? "Edit" : "Import to edit"}
+                        </button>
+                        {record.managed ? (
+                          <button
+                            type="button"
+                            className="secondary-button small"
+                            onClick={() => void toggleEnabled(record)}
+                          >
+                            {record.enabled ? "Disable" : "Enable"}
+                          </button>
+                        ) : null}
+                        {record.managed ? (
+                          <button
+                            type="button"
+                            className="danger-button small"
+                            onClick={() => setConfirmDeleteId(record.id)}
+                          >
+                            Delete
+                          </button>
+                        ) : null}
+                        {!record.managed && record.source_path ? (
+                          <button
+                            type="button"
+                            className="secondary-button small"
+                            onClick={() => void doImport(record.directory ?? record.source_path ?? "")}
+                            disabled={importing}
+                          >
+                            Import
+                          </button>
+                        ) : null}
+                      </div>
+                      {confirmDeleteId === record.id && (
+                        <div className="fm-confirm" role="alertdialog" aria-label={`Delete ${record.name}`}>
+                          <span>Delete this skill and its managed SKILL.md directory?</span>
+                          <div className="fm-confirm-actions">
+                            <button
+                              type="button"
+                              className="secondary-button small"
+                              onClick={() => setConfirmDeleteId(null)}
+                              autoFocus
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="danger-button small"
+                              onClick={() => void doDelete(record.id)}
+                            >
+                              Confirm Delete
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {record.read_error && <p className="fm-row-error">{record.read_error}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
             )}
-          </div>
+          </section>
 
-          <div style={{ border: "1px solid #2b2d35", borderRadius: 8, padding: 10 }}>
-            <div style={{ fontWeight: 600, marginBottom: 8 }}>Application Preview (not applied)</div>
-            <div style={{ fontSize: 12, color: "#858895", marginBottom: 8 }}>
-              Skills are selected per task in a future integration. This preview shows exactly what
-              would be passed to an agent; it does not modify prompts or start a task.
-            </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <select value={previewAgent} onChange={(e) => setPreviewAgent(e.target.value)}>
-                {AGENT_OPTIONS.map((agent) => (
-                  <option key={agent} value={agent}>
-                    {agent}
-                  </option>
-                ))}
-              </select>
-              <button onClick={() => void runPreview()} disabled={activePreviewCount === 0}>
-                Preview Selected ({activePreviewCount})
-              </button>
-              {activePreviewCount > 0 ? (
-                <button onClick={() => setSelectedForPreview([])}>Clear Selection</button>
-              ) : null}
-            </div>
-            {activePreviewCount === 0 ? (
-              <div style={{ fontSize: 12, color: "#858895", marginTop: 8 }}>
-                Select one or more managed skills using the checkboxes in the list.
+          <div className="fm-detail">
+            <section className="card fm-section" aria-labelledby={id("form")}>
+              <div className="fm-section-head">
+                <h3 id={id("form")}>{editingId ? "Edit Skill" : "Create Skill"}</h3>
               </div>
-            ) : null}
-            {preview ? (
-              <div style={{ marginTop: 8 }}>
-                <div style={{ fontSize: 12, color: "#858895", marginBottom: 6 }}>
-                  Applied refs: {preview.refs.map((ref) => ref.name).join(", ") || "(none)"}
-                  {preview.truncated ? " · truncated" : ""}
+              <div className="fm-form">
+                <div className="form-row">
+                  <label htmlFor={id("name")}>Name</label>
+                  <input
+                    id={id("name")}
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="e.g. tdd"
+                    aria-invalid={errorField === "name" || undefined}
+                  />
+                  {errorField === "name" ? (
+                    <FieldError message={formError!} />
+                  ) : (
+                    <span className="config-hint">Lowercase letters, numbers, -, _ and .</span>
+                  )}
                 </div>
-                {preview.warnings.map((warning, index) => (
-                  <div key={index} style={{ fontSize: 12, color: "#ffcc80" }}>
-                    Warning: {warning}
+                <div className="form-row">
+                  <label htmlFor={id("description")}>Description</label>
+                  <textarea
+                    id={id("description")}
+                    value={form.description}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                    rows={2}
+                    aria-invalid={errorField === "description" || undefined}
+                  />
+                  {errorField === "description" ? (
+                    <FieldError message={formError!} />
+                  ) : (
+                    <span className="config-hint">When should an agent use this?</span>
+                  )}
+                </div>
+                <div className="fm-grid-2">
+                  <div className="form-row">
+                    <label htmlFor={id("category")}>Category</label>
+                    <input
+                      id={id("category")}
+                      value={form.category}
+                      onChange={(e) => setForm({ ...form, category: e.target.value })}
+                      placeholder="engineering"
+                    />
                   </div>
-                ))}
-                <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, marginTop: 6 }}>
-                  {preview.text || "(no skills would be applied)"}
-                </pre>
+                  <div className="form-row">
+                    <label htmlFor={id("tags")}>Tags</label>
+                    <input
+                      id={id("tags")}
+                      value={form.tags}
+                      onChange={(e) => setForm({ ...form, tags: e.target.value })}
+                      placeholder="testing, workflow"
+                    />
+                    <span className="config-hint">Comma-separated.</span>
+                  </div>
+                </div>
+                <div className="form-row">
+                  <label htmlFor={id("agents")}>Supported agents</label>
+                  <input
+                    id={id("agents")}
+                    value={form.supported_agents}
+                    onChange={(e) => setForm({ ...form, supported_agents: e.target.value })}
+                    placeholder={AGENT_OPTIONS.join(", ")}
+                  />
+                  <span className="config-hint">Comma-separated; empty applies to all agents.</span>
+                </div>
+                <label className="fm-switch">
+                  <input
+                    type="checkbox"
+                    className="switch"
+                    checked={form.enabled}
+                    onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
+                  />
+                  Enabled
+                </label>
+                <div className="form-row">
+                  <label htmlFor={id("content")}>Procedure / Markdown body</label>
+                  <textarea
+                    id={id("content")}
+                    className="fm-code"
+                    value={form.content}
+                    onChange={(e) => setForm({ ...form, content: e.target.value })}
+                    rows={12}
+                    placeholder={"# Procedure\n\n1. Inspect the code.\n2. Make the change.\n3. Verify."}
+                    aria-invalid={errorField === "content" || undefined}
+                  />
+                  {errorField === "content" && <FieldError message={formError!} />}
+                </div>
+                {errorField === "form" && <FieldError message={formError!} />}
+                <div className="fm-form-actions">
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => void save()}
+                    disabled={saving}
+                    aria-busy={saving || undefined}
+                  >
+                    {saving && <span className="spinner" aria-hidden="true" />}
+                    {saving ? "Saving…" : editingId ? "Save Changes" : "Create"}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    onClick={() => {
+                      setEditingId(null);
+                      setForm(EMPTY_FORM);
+                      setFormError(null);
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
               </div>
-            ) : null}
+            </section>
+
+            <section className="card fm-section" aria-labelledby={id("skill-preview")}>
+              <div className="fm-section-head">
+                <h3 id={id("skill-preview")}>Skill Preview</h3>
+              </div>
+              {selected ? (
+                <>
+                  <div className="fm-section-head">
+                    <div className="fm-section-title">
+                      <strong className="fm-row-name">{selected.name}</strong>
+                      <span className={SOURCE_CHIP[selected.source]}>{selected.source}</span>
+                      <span className="fm-meta-line">{selected.category || "uncategorized"}</span>
+                    </div>
+                    <div className="fm-controls">
+                      {selected.managed ? (
+                        <button type="button" className="ghost-button small" onClick={() => startEdit(selected)}>
+                          Edit
+                        </button>
+                      ) : null}
+                      {!selected.managed && selected.source_path ? (
+                        <button
+                          type="button"
+                          className="secondary-button small"
+                          onClick={() => void doImport(selected.directory ?? selected.source_path ?? "")}
+                        >
+                          Import into library
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  <p className="fm-desc">{selected.description || "(no description)"}</p>
+                  <p className="fm-meta-line">
+                    agents: {selected.supported_agents.join(", ") || "all"}
+                    {selected.tags.length ? ` · tags: ${selected.tags.join(", ")}` : ""}
+                  </p>
+                  {selected.directory ? (
+                    <p className="fm-meta-line mono">directory: {selected.directory}</p>
+                  ) : null}
+                  {selected.validation_issues.length ? (
+                    <ul className="fm-issues">
+                      {selected.validation_issues.map((issue, index) => (
+                        <li
+                          key={`${issue.level}-${index}`}
+                          className={issue.level === "error" ? "inline-error" : "config-warning"}
+                        >
+                          {issue.level}: {issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <pre className="fm-pre">{selected.content || "(empty procedure)"}</pre>
+                </>
+              ) : (
+                <p className="muted-note">Select a skill to preview its procedure, or edit the form above.</p>
+              )}
+            </section>
+
+            <section className="card fm-section" aria-labelledby={id("apply-preview")}>
+              <div className="fm-section-head">
+                <h3 id={id("apply-preview")}>Application Preview (not applied)</h3>
+                <div className="fm-controls">
+                  <select
+                    value={previewAgent}
+                    onChange={(e) => setPreviewAgent(e.target.value)}
+                    aria-label="Agent to preview"
+                  >
+                    {AGENT_OPTIONS.map((agent) => (
+                      <option key={agent} value={agent}>
+                        {agent}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="secondary-button small"
+                    onClick={() => void runPreview()}
+                    disabled={activePreviewCount === 0}
+                  >
+                    Preview Selected ({activePreviewCount})
+                  </button>
+                  {activePreviewCount > 0 ? (
+                    <button type="button" className="ghost-button small" onClick={() => setSelectedForPreview([])}>
+                      Clear Selection
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              <p className="muted-note">
+                Skills are selected per task in a future integration. This preview shows exactly what
+                would be passed to an agent; it does not modify prompts or start a task.
+              </p>
+              {activePreviewCount === 0 ? (
+                <p className="muted-note">Select one or more managed skills using the checkboxes in the list.</p>
+              ) : null}
+              {preview ? (
+                <>
+                  <p className="fm-meta-line">
+                    Applied refs: {preview.refs.map((ref) => ref.name).join(", ") || "(none)"}
+                    {preview.truncated ? " · truncated" : ""}
+                  </p>
+                  {preview.warnings.map((warning, index) => (
+                    <p key={index} className="config-warning">
+                      Warning: {warning}
+                    </p>
+                  ))}
+                  <pre className="fm-pre">{preview.text || "(no skills would be applied)"}</pre>
+                </>
+              ) : null}
+            </section>
           </div>
         </div>
       </div>

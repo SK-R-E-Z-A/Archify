@@ -3,10 +3,26 @@ use super::models::{TaskRecord, TaskState};
 #[allow(dead_code)]
 fn task_record_with_state(id: &str, state: TaskState) -> TaskRecord {
     let now = chrono::Utc::now().to_rfc3339();
+    let base = std::env::current_dir()
+        .unwrap_or_else(|_| std::path::PathBuf::from("."))
+        .join("target")
+        .join("scratch");
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let d = base.join(format!(
+        "archify_test_root_{}_{}_{}",
+        id,
+        std::process::id(),
+        nanos
+    ));
+    let _ = std::fs::create_dir_all(&d);
+    let canonical = d.canonicalize().unwrap_or(d);
     TaskRecord {
         id: id.to_string(),
         user_task: format!("Task {}", id),
-        project_root: std::env::temp_dir().to_string_lossy().to_string(),
+        project_root: canonical.to_string_lossy().to_string(),
         state,
         plan: None,
         task_graph: None,
@@ -33,7 +49,7 @@ fn task_record_with_state(id: &str, state: TaskState) -> TaskRecord {
 }
 
 #[cfg(test)]
-mod tests {
+mod task_state_tests {
     use super::TaskState;
 
     #[test]

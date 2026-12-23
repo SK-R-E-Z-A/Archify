@@ -54,10 +54,6 @@ pub enum MonitoringError {
     MissingTaskId,
     /// Iteration numbers are 1-based; zero is not a valid iteration.
     InvalidIteration(u32),
-    /// A task monitor only accepts strictly increasing iteration numbers.
-    NonMonotonicIteration { current: u32, requested: u32 },
-    /// The monitored task has already been marked finished.
-    TaskFinished,
     /// The event payload could not be serialised.
     Serialization(String),
     /// The internal monitoring lock was poisoned by a panicking caller.
@@ -72,16 +68,6 @@ impl fmt::Display for MonitoringError {
             }
             MonitoringError::InvalidIteration(value) => {
                 write!(f, "monitoring iteration must be 1-based, got {value}")
-            }
-            MonitoringError::NonMonotonicIteration { current, requested } => write!(
-                f,
-                "monitoring iteration must increase: current {current}, requested {requested}"
-            ),
-            MonitoringError::TaskFinished => {
-                write!(
-                    f,
-                    "cannot emit monitoring events after the task is finished"
-                )
             }
             MonitoringError::Serialization(detail) => {
                 write!(f, "monitoring event could not be serialized: {detail}")
@@ -267,13 +253,6 @@ impl MonitoringHub {
         }
     }
 
-    /// Replaces the consumer. Existing history is retained.
-    pub fn set_sink(&self, sink: Option<Arc<dyn EventSink>>) -> Result<(), MonitoringError> {
-        let mut state = self.lock()?;
-        state.sink = sink;
-        Ok(())
-    }
-
     /// Enables (or disables) durable persistence of accepted events to a
     /// JSONL file. When enabled, existing events are loaded from the file and
     /// the in-memory history is rehydrated. Subsequent emits append to the
@@ -291,42 +270,34 @@ impl MonitoringHub {
             if let Some(parent) = p.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            if p.exists() {
-                if let Ok(content) = std::fs::read_to_string(&p) {
-                    let mut max_seq: u64 = 0;
-                    for line in content.lines() {
-                        let line = line.trim();
-                        if line.is_empty() {
-                            continue;
+            if p.exists()
+                && let Ok(content) = std::fs::read_to_string(&p)
+            {
+                let mut max_seq: u64 = 0;
+                for line in content.lines() {
+                    let line = line.trim();
+                    if line.is_empty() {
+                        continue;
+                    }
+                    match serde_json::from_str::<RecordedEvent>(line) {
+                        Ok(ev) => {
+                            if ev.sequence >= max_seq {
+                                max_seq = ev.sequence + 1;
+                            }
+                            state.history.push_back(ev);
+                            while state.history.len() > state.history_capacity {
+                                state.history.pop_front();
+                            }
                         }
-                        match serde_json::from_str::<RecordedEvent>(line) {
-                            Ok(ev) => {
-                                if ev.sequence >= max_seq {
-                                    max_seq = ev.sequence + 1;
-                                }
-                                state.history.push_back(ev);
-                                while state.history.len() > state.history_capacity {
-                                    state.history.pop_front();
-                                }
-                            }
-                            Err(_) => {
-                                // Skip malformed/partial lines from interrupted writes.
-                            }
+                        Err(_) => {
+                            // Skip malformed/partial lines from interrupted writes.
                         }
                     }
-                    state.next_sequence = max_seq;
                 }
+                state.next_sequence = max_seq;
             }
         }
         Ok(())
-    }
-
-    /// Returns whether a consumer is currently attached.
-    pub fn has_consumer(&self) -> bool {
-        self.state
-            .lock()
-            .map(|state| state.sink.is_some())
-            .unwrap_or(false)
     }
 
     /// Accepts, optionally delivers, and records one event.
@@ -402,31 +373,31 @@ impl MonitoringHub {
         }
 
         // Durable persistence: append the accepted event to the JSONL file.
-        if let Some(path) = state.persist_path.clone() {
-            if let Some(recorded) = state.history.back().cloned() {
-                if let Some(parent) = path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                // Rotate when the file grows beyond the bounded size.
-                const MAX_PERSIST_BYTES: u64 = 4 * 1024 * 1024;
-                if let Ok(meta) = std::fs::metadata(&path) {
-                    if meta.len() >= MAX_PERSIST_BYTES {
-                        let backup = path.with_extension("jsonl.1");
-                        let _ = std::fs::remove_file(&backup);
-                        let _ = std::fs::rename(&path, &backup);
-                    }
-                }
-                if let Ok(mut file) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&path)
-                {
-                    use std::io::Write;
-                    if let Ok(line) = serde_json::to_string(&recorded) {
-                        let _ = writeln!(file, "{}", line);
-                        let _ = file.flush();
-                        let _ = file.sync_all();
-                    }
+        if let Some(path) = state.persist_path.clone()
+            && let Some(recorded) = state.history.back().cloned()
+        {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            // Rotate when the file grows beyond the bounded size.
+            const MAX_PERSIST_BYTES: u64 = 4 * 1024 * 1024;
+            if let Ok(meta) = std::fs::metadata(&path)
+                && meta.len() >= MAX_PERSIST_BYTES
+            {
+                let backup = path.with_extension("jsonl.1");
+                let _ = std::fs::remove_file(&backup);
+                let _ = std::fs::rename(&path, &backup);
+            }
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+            {
+                use std::io::Write;
+                if let Ok(line) = serde_json::to_string(&recorded) {
+                    let _ = writeln!(file, "{}", line);
+                    // ponytail: no fsync while holding the hub lock; flush is enough for this diagnostic log. Move sync_all off-lock if crash durability matters.
+                    let _ = file.flush();
                 }
             }
         }
@@ -450,24 +421,6 @@ impl MonitoringHub {
         }
     }
 
-    /// Convenience for callers that already hold a task id and iteration.
-    ///
-    /// Invalid identifiers are rejected exactly like [`MonitoringHub::emit`].
-    pub fn emit_task_event<E>(
-        &self,
-        task_id: impl Into<String>,
-        iteration: Option<u32>,
-        event: &E,
-    ) -> EmitOutcome
-    where
-        E: Serialize + ?Sized,
-    {
-        match EventContext::build(task_id.into(), iteration) {
-            Ok(context) => self.emit(&context, event),
-            Err(error) => EmitOutcome::Rejected { error },
-        }
-    }
-
     /// Returns a snapshot of all retained history in sequence order.
     pub fn history(&self) -> Vec<RecordedEvent> {
         self.state
@@ -481,14 +434,6 @@ impl MonitoringHub {
         self.history()
             .into_iter()
             .filter(|event| event.task_id == task_id)
-            .collect()
-    }
-
-    /// Returns retained history for one task iteration.
-    pub fn history_for_iteration(&self, task_id: &str, iteration: u32) -> Vec<RecordedEvent> {
-        self.history()
-            .into_iter()
-            .filter(|event| event.task_id == task_id && event.iteration == Some(iteration))
             .collect()
     }
 
@@ -524,148 +469,7 @@ impl MonitoringHub {
             .unwrap_or(0)
     }
 
-    /// Clears retained history without resetting the sequence counter, so
-    /// consumers that track sequences never see order go backwards.
-    pub fn clear_history(&self) -> usize {
-        match self.state.lock() {
-            Ok(mut state) => {
-                let cleared = state.history.len();
-                state.history.clear();
-                cleared
-            }
-            Err(_) => 0,
-        }
-    }
-
-    /// Aggregated delivery counters for one task.
-    pub fn snapshot_for_task(&self, task_id: &str) -> MonitoringSnapshot {
-        let events = self.history_for_task(task_id);
-        MonitoringSnapshot {
-            task_id: task_id.to_string(),
-            event_count: events.len(),
-            last_sequence: events.iter().map(|event| event.sequence).max(),
-            delivered: events
-                .iter()
-                .filter(|event| event.status == DeliveryStatus::Delivered)
-                .count(),
-            no_consumer: events
-                .iter()
-                .filter(|event| event.status == DeliveryStatus::NoConsumer)
-                .count(),
-            failed: events
-                .iter()
-                .filter(|event| event.status == DeliveryStatus::Failed)
-                .count(),
-        }
-    }
-
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, HubState>, MonitoringError> {
         self.state.lock().map_err(|_| MonitoringError::LockPoisoned)
-    }
-}
-
-/// Read-only delivery totals for a task's retained history.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MonitoringSnapshot {
-    pub task_id: String,
-    pub event_count: usize,
-    pub last_sequence: Option<u64>,
-    pub delivered: usize,
-    pub no_consumer: usize,
-    pub failed: usize,
-}
-
-/// Tracks task lifecycle and iteration identity for a single monitored task.
-///
-/// The monitor does not emit lifecycle events on its own. `begin_iteration`,
-/// `end_iteration` and `finish` only update identifiers; the caller must still
-/// emit an event when an actual transition is observed.
-pub struct TaskMonitor {
-    hub: MonitoringHub,
-    task_id: String,
-    iteration: Option<u32>,
-    finished: bool,
-}
-
-impl TaskMonitor {
-    pub fn new(hub: MonitoringHub, task_id: impl Into<String>) -> Result<Self, MonitoringError> {
-        let task_id = task_id.into();
-        if task_id.trim().is_empty() {
-            return Err(MonitoringError::MissingTaskId);
-        }
-        Ok(Self {
-            hub,
-            task_id,
-            iteration: None,
-            finished: false,
-        })
-    }
-
-    pub fn task_id(&self) -> &str {
-        &self.task_id
-    }
-
-    pub fn iteration(&self) -> Option<u32> {
-        self.iteration
-    }
-
-    pub fn is_finished(&self) -> bool {
-        self.finished
-    }
-
-    pub fn hub(&self) -> &MonitoringHub {
-        &self.hub
-    }
-
-    /// Enters a new iteration. Iterations are 1-based and strictly increasing.
-    pub fn begin_iteration(&mut self, iteration: u32) -> Result<EventContext, MonitoringError> {
-        if self.finished {
-            return Err(MonitoringError::TaskFinished);
-        }
-        if iteration == 0 {
-            return Err(MonitoringError::InvalidIteration(0));
-        }
-        if let Some(current) = self.iteration {
-            if iteration <= current {
-                return Err(MonitoringError::NonMonotonicIteration {
-                    current,
-                    requested: iteration,
-                });
-            }
-        }
-        self.iteration = Some(iteration);
-        Ok(self.context())
-    }
-
-    /// Leaves the current iteration, returning the iteration that was closed.
-    pub fn end_iteration(&mut self) -> Option<u32> {
-        self.iteration.take()
-    }
-
-    /// Marks the task finished. No further events or iterations are accepted.
-    pub fn finish(&mut self) {
-        self.finished = true;
-    }
-
-    /// Context for the current task state. Always valid because the task id was
-    /// validated at construction and iterations are validated before storage.
-    pub fn context(&self) -> EventContext {
-        EventContext {
-            task_id: self.task_id.clone(),
-            iteration: self.iteration,
-        }
-    }
-
-    /// Emits an event with the current task and iteration identifiers.
-    pub fn emit<E>(&self, event: &E) -> EmitOutcome
-    where
-        E: Serialize + ?Sized,
-    {
-        if self.finished {
-            return EmitOutcome::Rejected {
-                error: MonitoringError::TaskFinished,
-            };
-        }
-        self.hub.emit(&self.context(), event)
     }
 }

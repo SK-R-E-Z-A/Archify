@@ -5,6 +5,8 @@
 //! the module in. The test event type below mirrors the shape of Claude's
 //! shared `ExecutionEvent`; it is a test fixture, not a production redefinition.
 
+mod common;
+
 #[path = "../src/monitoring.rs"]
 mod monitoring;
 
@@ -12,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use monitoring::{
     DeliveryStatus, EmitOutcome, EventContext, EventSink, MonitoringError, MonitoringHub,
-    ORCHESTRATION_EVENT, TaskMonitor,
+    ORCHESTRATION_EVENT,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -212,31 +214,6 @@ fn dedup_is_scoped_by_task_and_iteration() {
 }
 
 #[test]
-fn emit_task_event_validates_identifiers() {
-    let (hub, sink) = recording_hub();
-    let payload = event("task-1", "TaskStarted", Some(1));
-
-    assert_eq!(
-        hub.emit_task_event("task-1", Some(1), &payload),
-        EmitOutcome::Delivered { sequence: 0 }
-    );
-    assert_eq!(
-        hub.emit_task_event("", None, &event("", "TaskStarted", None)),
-        EmitOutcome::Rejected {
-            error: MonitoringError::MissingTaskId
-        }
-    );
-    assert_eq!(
-        hub.emit_task_event("task-1", Some(0), &payload),
-        EmitOutcome::Rejected {
-            error: MonitoringError::InvalidIteration(0)
-        }
-    );
-    assert_eq!(sink.len(), 1);
-    assert_eq!(hub.history_len(), 1);
-}
-
-#[test]
 fn dedup_window_is_bounded() {
     let sink = Arc::new(RecordingSink::default());
     // Only remember the single most recent payload.
@@ -272,7 +249,6 @@ fn missing_consumer_is_safe_and_history_is_retained() {
         hub.emit(&context, &payload),
         EmitOutcome::NoConsumer { sequence: 0 }
     );
-    assert!(!hub.has_consumer());
     assert_eq!(hub.history_len(), 1);
     assert_eq!(hub.history()[0].status, DeliveryStatus::NoConsumer);
 }
@@ -280,7 +256,6 @@ fn missing_consumer_is_safe_and_history_is_retained() {
 #[test]
 fn from_none_app_handle_is_headless() {
     let hub = MonitoringHub::from_app_handle(None);
-    assert!(!hub.has_consumer());
 
     let context = EventContext::new("task-1").unwrap();
     assert_eq!(
@@ -368,17 +343,6 @@ fn history_queries_filter_by_task_and_iteration() {
 
     assert_eq!(hub.history_for_task("task-1").len(), 2);
     assert_eq!(hub.history_for_task("task-2").len(), 1);
-    assert_eq!(hub.history_for_iteration("task-1", 1).len(), 1);
-    assert_eq!(hub.history_for_iteration("task-1", 2).len(), 1);
-    assert_eq!(hub.history_for_iteration("task-1", 3).len(), 0);
-
-    let snapshot = hub.snapshot_for_task("task-1");
-    assert_eq!(snapshot.task_id, "task-1");
-    assert_eq!(snapshot.event_count, 2);
-    assert_eq!(snapshot.last_sequence, Some(1));
-    assert_eq!(snapshot.delivered, 0);
-    assert_eq!(snapshot.no_consumer, 2);
-    assert_eq!(snapshot.failed, 0);
 }
 
 #[test]
@@ -439,156 +403,14 @@ fn serialization_failure_is_rejected_without_recording() {
     assert_eq!(hub.next_sequence(), 0);
 }
 
-#[test]
-fn task_monitor_tracks_iterations_and_blocks_after_finish() {
-    let hub = MonitoringHub::headless();
-    let mut monitor = TaskMonitor::new(hub.clone(), "task-1").unwrap();
-
-    assert_eq!(monitor.task_id(), "task-1");
-    assert_eq!(monitor.iteration(), None);
-    assert!(!monitor.is_finished());
-
-    assert_eq!(
-        monitor.begin_iteration(1).unwrap(),
-        EventContext::with_iteration("task-1", 1).unwrap()
-    );
-    assert_eq!(monitor.iteration(), Some(1));
-
-    assert_eq!(
-        monitor.begin_iteration(1),
-        Err(MonitoringError::NonMonotonicIteration {
-            current: 1,
-            requested: 1
-        })
-    );
-    assert_eq!(
-        monitor.begin_iteration(0),
-        Err(MonitoringError::InvalidIteration(0))
-    );
-    assert_eq!(
-        monitor.begin_iteration(2).unwrap(),
-        EventContext::with_iteration("task-1", 2).unwrap()
-    );
-    assert_eq!(monitor.iteration(), Some(2));
-
-    assert_eq!(
-        monitor.emit(&event("task-1", "IterationStarted", Some(2))),
-        EmitOutcome::NoConsumer { sequence: 0 }
-    );
-    assert_eq!(hub.history()[0].iteration, Some(2));
-
-    assert_eq!(monitor.end_iteration(), Some(2));
-    assert_eq!(monitor.iteration(), None);
-    assert_eq!(monitor.context(), EventContext::new("task-1").unwrap());
-
-    monitor.finish();
-    assert!(monitor.is_finished());
-    assert_eq!(
-        monitor.emit(&event("task-1", "TaskCompleted", None)),
-        EmitOutcome::Rejected {
-            error: MonitoringError::TaskFinished
-        }
-    );
-    assert_eq!(
-        monitor.begin_iteration(3),
-        Err(MonitoringError::TaskFinished)
-    );
-    assert_eq!(hub.history_len(), 1);
-}
-
-#[test]
-fn task_monitor_does_not_fabricate_events() {
-    let hub = MonitoringHub::headless();
-    let mut monitor = TaskMonitor::new(hub.clone(), "task-1").unwrap();
-
-    // Lifecycle bookkeeping alone emits nothing.
-    monitor.begin_iteration(1).unwrap();
-    monitor.end_iteration();
-    monitor.finish();
-    assert_eq!(monitor.hub().history_len(), 0);
-    assert_eq!(hub.history_len(), 0);
-    assert_eq!(hub.next_sequence(), 0);
-}
-
-#[test]
-fn ordering_is_global_across_task_monitors() {
-    let (hub, sink) = recording_hub();
-    let mut first = TaskMonitor::new(hub.clone(), "task-a").unwrap();
-    let mut second = TaskMonitor::new(hub.clone(), "task-b").unwrap();
-
-    first.begin_iteration(1).unwrap();
-    second.begin_iteration(1).unwrap();
-
-    first.emit(&event("task-a", "A1", Some(1)));
-    second.emit(&event("task-b", "B1", Some(1)));
-    first.begin_iteration(2).unwrap();
-    first.emit(&event("task-a", "A2", Some(2)));
-
-    let payloads = sink.payloads();
-    assert_eq!(payloads.len(), 3);
-    assert_eq!(payloads[0]["phase"], "A1");
-    assert_eq!(payloads[1]["phase"], "B1");
-    assert_eq!(payloads[2]["phase"], "A2");
-
-    assert_eq!(
-        hub.history()
-            .iter()
-            .map(|item| (item.sequence, item.task_id.as_str()))
-            .collect::<Vec<_>>(),
-        vec![(0, "task-a"), (1, "task-b"), (2, "task-a")]
-    );
-}
-
-#[test]
-fn clear_history_preserves_sequence_order() {
-    let (hub, _sink) = recording_hub();
-    let context = EventContext::new("task-1").unwrap();
-
-    hub.emit(&context, &event("task-1", "A", None));
-    assert_eq!(hub.clear_history(), 1);
-    assert_eq!(hub.history_len(), 0);
-    assert_eq!(hub.last_sequence(), Some(0));
-
-    assert_eq!(
-        hub.emit(&context, &event("task-1", "B", None)),
-        EmitOutcome::Delivered { sequence: 1 }
-    );
-    assert_eq!(hub.history()[0].sequence, 1);
-}
-
-#[test]
-fn sink_can_be_attached_after_headless_events() {
-    let hub = MonitoringHub::headless();
-    let context = EventContext::new("task-1").unwrap();
-
-    assert_eq!(
-        hub.emit(&context, &event("task-1", "A", None)),
-        EmitOutcome::NoConsumer { sequence: 0 }
-    );
-
-    let sink = Arc::new(RecordingSink::default());
-    hub.set_sink(Some(sink.clone() as Arc<dyn EventSink>))
-        .unwrap();
-    assert!(hub.has_consumer());
-
-    assert_eq!(
-        hub.emit(&context, &event("task-1", "B", None)),
-        EmitOutcome::Delivered { sequence: 1 }
-    );
-    assert_eq!(sink.len(), 1);
-    assert_eq!(hub.history_len(), 2);
-    assert_eq!(hub.history()[0].status, DeliveryStatus::NoConsumer);
-    assert_eq!(hub.history()[1].status, DeliveryStatus::Delivered);
-}
-
 // ---------------------------------------------------------------------------
 // Durable lifecycle-event persistence tests
 // ---------------------------------------------------------------------------
 
 #[test]
 fn persisted_events_survive_hub_reload() {
+    use crate::common::tempdir;
     use monitoring::MonitoringHub;
-    use tempfile::tempdir;
 
     let dir = tempdir().unwrap();
     let path = dir.path().join("monitoring_events.jsonl");
@@ -604,7 +426,7 @@ fn persisted_events_survive_hub_reload() {
             event_name: monitoring::ORCHESTRATION_EVENT.to_string(),
             task_id: "task-1".to_string(),
             iteration: Some(1),
-            payload: serde_json::to_value(&event("task-1", phase, Some(1))).unwrap(),
+            payload: serde_json::to_value(event("task-1", phase, Some(1))).unwrap(),
             status: monitoring::DeliveryStatus::NoConsumer,
             error: None,
         });
@@ -645,8 +467,8 @@ fn persisted_events_survive_hub_reload() {
 
 #[test]
 fn persisted_events_skip_corrupted_lines_safely() {
+    use crate::common::tempdir;
     use monitoring::MonitoringHub;
-    use tempfile::tempdir;
 
     let dir = tempdir().unwrap();
     let path = dir.path().join("monitoring_events.jsonl");
@@ -657,7 +479,7 @@ fn persisted_events_skip_corrupted_lines_safely() {
         event_name: monitoring::ORCHESTRATION_EVENT.to_string(),
         task_id: "task-1".to_string(),
         iteration: Some(1),
-        payload: serde_json::to_value(&event("task-1", "TaskStarted", Some(1))).unwrap(),
+        payload: serde_json::to_value(event("task-1", "TaskStarted", Some(1))).unwrap(),
         status: monitoring::DeliveryStatus::NoConsumer,
         error: None,
     };
@@ -686,9 +508,9 @@ fn persisted_events_skip_corrupted_lines_safely() {
 
 #[test]
 fn persist_path_rotation_respects_bounded_size() {
+    use crate::common::tempdir;
     use monitoring::MonitoringHub;
     use std::io::Write;
-    use tempfile::tempdir;
 
     let dir = tempdir().unwrap();
     let path = dir.path().join("monitoring_events.jsonl");

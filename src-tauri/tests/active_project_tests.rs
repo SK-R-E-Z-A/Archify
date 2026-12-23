@@ -8,7 +8,10 @@ use std::path::PathBuf;
 use uuid::Uuid;
 
 fn make_temp_dir() -> PathBuf {
-    let dir = env::current_dir().unwrap().join("target").join(format!("archify_active_project_test_{}", Uuid::new_v4()));
+    let dir = env::current_dir()
+        .unwrap()
+        .join("target")
+        .join(format!("archify_active_project_test_{}", Uuid::new_v4()));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         panic!("Failed to create temp directory: {}", e);
     }
@@ -44,7 +47,7 @@ async fn select_project_persists_and_restores() {
     let workspace2 = Workspace::new_with_paths(None, dir);
 
     // Reload projects - should load from persisted workspace.json
-    let projects = workspace2.list_all_projects().await;
+    let projects = workspace2.list_projects().await.unwrap();
     assert_eq!(projects.len(), 1);
 
     // Select the same project in the new workspace
@@ -84,7 +87,7 @@ async fn description_and_tags_persist() {
     let workspace2 = Workspace::new_with_paths(None, dir);
 
     // Check that description and tags persist
-    let projects = workspace2.list_all_projects().await;
+    let projects = workspace2.list_projects().await.unwrap();
     assert_eq!(projects.len(), 1);
 
     let loaded_project = &projects[0];

@@ -18,8 +18,6 @@ const MAX_VERSION_OUTPUT: usize = 4096;
 pub enum AgentAvailability {
     Installed,
     Unavailable,
-    Unsupported,
-    DetectionError,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -180,10 +178,6 @@ pub fn known_agent_descriptors() -> Vec<KnownAgentDescriptor> {
     ]
 }
 
-pub fn default_registry_path(base_dir: &Path) -> PathBuf {
-    base_dir.join("coding_agents_registry.json")
-}
-
 pub fn load_registry(path: &Path) -> AgentRegistryFile {
     if !path.exists() {
         return AgentRegistryFile {
@@ -313,8 +307,9 @@ async fn safe_version_check(
                 .take(2)
                 .collect::<Vec<_>>()
                 .join(" ");
+            // chars(), not a byte slice: slicing by bytes panics mid-codepoint on hostile output.
             let bounded = if compact.len() > MAX_VERSION_OUTPUT {
-                compact[..MAX_VERSION_OUTPUT].to_string()
+                compact.chars().take(MAX_VERSION_OUTPUT).collect()
             } else {
                 compact
             };
@@ -335,7 +330,7 @@ async fn safe_version_check(
 }
 
 pub async fn detect_known_agents() -> DetectionReport {
-    let mut warnings = Vec::new();
+    let warnings = Vec::new();
     let mut agents = Vec::new();
     for d in known_agent_descriptors() {
         let now = Utc::now().to_rfc3339();
@@ -357,9 +352,6 @@ pub async fn detect_known_agents() -> DetectionReport {
                 )
             }
         };
-        if let AgentAvailability::DetectionError = availability {
-            warnings.push(format!("{}: detection error", d.name));
-        }
         agents.push(RegisteredCodingAgent {
             id: format!("known::{}", d.agent_type),
             agent_type: d.agent_type.to_string(),
@@ -579,21 +571,14 @@ pub async fn refresh_registry(path: &Path) -> Result<AgentRegistryFile, String> 
     Ok(file)
 }
 
-pub async fn load_or_detect_registry(path: &Path) -> Result<AgentRegistryFile, String> {
-    let file = load_registry(path);
-    if file.agents.is_empty() {
-        return refresh_registry(path).await;
-    }
-    Ok(file)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[tokio::test]
     async fn test_load_registry_missing_file_returns_empty() {
-        let tmp = std::env::temp_dir().join(format!("test_reg_missing_{}.json", Uuid::new_v4()));
+        let tmp = crate::test_support::scratch_root()
+            .join(format!("test_reg_missing_{}.json", Uuid::new_v4()));
         let file = load_registry(&tmp);
         assert_eq!(file.version, REGISTRY_VERSION);
         assert!(file.agents.is_empty());
@@ -615,7 +600,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_upsert_manual_agent_rejects_empty_executable() {
-        let tmp = std::env::temp_dir().join(format!("test_reg_empty_{}.json", Uuid::new_v4()));
+        let tmp = crate::test_support::scratch_root()
+            .join(format!("test_reg_empty_{}.json", Uuid::new_v4()));
         let input = ManualAgentInput {
             id: None,
             name: Some("Test".into()),
@@ -631,8 +617,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_upsert_manual_agent_rejects_nonexistent_executable() {
-        let tmp =
-            std::env::temp_dir().join(format!("test_reg_nonexistent_{}.json", Uuid::new_v4()));
+        let tmp = crate::test_support::scratch_root()
+            .join(format!("test_reg_nonexistent_{}.json", Uuid::new_v4()));
         let input = ManualAgentInput {
             id: None,
             name: Some("Test".into()),
@@ -648,7 +634,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_upsert_manual_agent_success_and_duplicate_prevention() {
-        let tmp = std::env::temp_dir().join(format!("test_reg_crud_{}.json", Uuid::new_v4()));
+        let tmp = crate::test_support::scratch_root()
+            .join(format!("test_reg_crud_{}.json", Uuid::new_v4()));
         #[cfg(windows)]
         let exe = "cmd.exe";
         #[cfg(not(windows))]
@@ -692,7 +679,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_registry_persists_and_retains_custom_agents() {
-        let tmp = std::env::temp_dir().join(format!("test_reg_refresh_{}.json", Uuid::new_v4()));
+        let tmp = crate::test_support::scratch_root()
+            .join(format!("test_reg_refresh_{}.json", Uuid::new_v4()));
         #[cfg(windows)]
         let exe = "cmd.exe";
         #[cfg(not(windows))]

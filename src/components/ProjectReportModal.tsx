@@ -1,5 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Icon } from "./Icon";
+import "./ReportModal.css";
+import { ExportMarkdownButton } from "./ExportMarkdownButton";
 
 export type ProjectReport = {
   project_id: string;
@@ -33,14 +36,6 @@ type ProjectRecord = {
   archived?: boolean;
 };
 
-const STATUS_COLORS = {
-  completed: "#73c69c",
-  failed: "#ff8a8a",
-  cancelled: "#f5c842",
-  queued: "#9aa0ad",
-  active: "#6aa6ff",
-};
-
 function formatTokenCount(value: number | null): string {
   if (value == null) return "Unavailable";
   return value.toLocaleString();
@@ -66,6 +61,7 @@ export function ProjectReportModal({
   const [report, setReport] = useState<ProjectReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isOpen && projectId) {
@@ -78,169 +74,176 @@ export function ProjectReportModal({
     }
   }, [isOpen, projectId]);
 
+  useEffect(() => {
+    if (isOpen) dialogRef.current?.focus();
+  }, [isOpen]);
+
   const project = projects.find((p) => p.id === projectId);
 
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onClose();
+    }
+  }
+
   if (!isOpen) return null;
+  if (!loading && !error && !report) return null;
 
-  if (loading) {
-    return (
-      <div className="config-modal-backdrop" onClick={onClose}>
-        <div className="config-modal report-modal" style={{ width: "min(800px, 96vw)", maxHeight: "90vh" }} onClick={(e) => e.stopPropagation()}>
-          <div className="config-modal-header">
-            <h2>Project Report</h2>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
-          </div>
-          <div className="config-modal-body" style={{ padding: 24, textAlign: "center", color: "#9aa0ad" }}>
-            Loading project report…
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="config-modal-backdrop" onClick={onClose}>
-        <div className="config-modal report-modal" style={{ width: "min(800px, 96vw)", maxHeight: "90vh" }} onClick={(e) => e.stopPropagation()}>
-          <div className="config-modal-header">
-            <h2>Project Report</h2>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
-          </div>
-          <div className="config-modal-body" style={{ padding: 24 }}>
-            <div className="inline-error">{error}</div>
-            <button className="primary-button" onClick={() => window.location.reload()} style={{ marginTop: 12 }}>Retry</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!report) return null;
-
-  const completionRatePercent = (report.completion_rate * 100).toFixed(1);
+  const ready = !loading && !error && report;
 
   return (
     <div className="config-modal-backdrop" onClick={onClose}>
       <div
-        className="config-modal report-modal"
+        ref={dialogRef}
+        className="config-modal report-modal rm-modal project"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="project-report-title"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        style={{ width: "min(800px, 96vw)", maxHeight: "90vh", display: "flex", flexDirection: "column" }}
+        onKeyDown={onKeyDown}
       >
-        <div className="config-modal-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-          <div>
-            <h2 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-              Project Report
-              <span style={{ fontSize: 12, color: "#9aa0ad" }}>{project?.name || report.name}</span>
-            </h2>
+        <div className="config-modal-header">
+          <div className="rm-heading">
+            <h2 id="project-report-title" className="rm-title">Project report</h2>
+            {ready && <div className="rm-subtitle">{project?.name || report.name}</div>}
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="secondary-button" onClick={() => { if (onRefresh) onRefresh(); }} disabled={loading}>
-              {loading ? "Refreshing..." : "Refresh"}
+          <div className="rm-header-actions">
+            {ready && <ExportMarkdownButton command="export_project_report_markdown" args={{ projectId }} defaultName={`archify-${(project?.name || report.name || "project").replace(/[^\w.-]+/g, "-").toLowerCase()}-report.md`} />}
+            {ready && (
+              <button type="button" className="secondary-button small" onClick={() => { if (onRefresh) onRefresh(); }} disabled={loading} aria-busy={loading}>
+                {loading ? "Refreshing..." : "Refresh"}
+              </button>
+            )}
+            <button type="button" className="icon-button small" onClick={onClose} aria-label="Close report" title="Close">
+              <Icon name="x" />
             </button>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
           </div>
         </div>
 
-        <div className="config-modal-body" style={{ flex: 1, overflowY: "auto", padding: 16 }}>
-          {/* Summary Cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, marginBottom: 24 }}>
-            <ReportCard title="Total Tasks" value={report.total_tasks} color="#e3e5ec" />
-            <ReportCard title="Completed" value={report.completed_tasks} color={STATUS_COLORS.completed} />
-            <ReportCard title="Failed" value={report.failed_tasks} color={STATUS_COLORS.failed} />
-            <ReportCard title="Cancelled" value={report.cancelled_tasks} color={STATUS_COLORS.cancelled} />
-            <ReportCard title="Queued" value={report.queued_tasks} color={STATUS_COLORS.queued} />
-            <ReportCard title="Active" value={report.active_tasks} color={STATUS_COLORS.active} />
-            <ReportCard title="Completion Rate" value={`${completionRatePercent}%`} color="#f5c842" />
-            <ReportCard title="Attempts" value={report.execution_attempts} color="#6aa6ff" />
-            <ReportCard title="Retries" value={report.retries} color="#f5c842" />
-          </div>
-
-          {/* Verification Summary */}
-          <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 24 }}>
-            <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Verification Summary</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 28, fontWeight: 600, color: "#73c69c" }}>{report.verification_passed}</div>
-                <div style={{ fontSize: 11, color: "#9aa0ad" }}>Passed</div>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 28, fontWeight: 600, color: "#ff8a8a" }}>{report.verification_failed}</div>
-                <div style={{ fontSize: 11, color: "#9aa0ad" }}>Failed</div>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 28, fontWeight: 600, color: "#e3e5ec" }}>{report.verification_passed + report.verification_failed}</div>
-                <div style={{ fontSize: 11, color: "#9aa0ad" }}>Total Runs</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Token Usage */}
-          <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 24 }}>
-            <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Aggregate Token Usage</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 24, fontWeight: 600, color: "#6aa6ff" }}>{formatTokenCount(report.token_input)}</div>
-                <div style={{ fontSize: 11, color: "#9aa0ad" }}>Input Tokens</div>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 24, fontWeight: 600, color: "#73c69c" }}>{formatTokenCount(report.token_output)}</div>
-                <div style={{ fontSize: 11, color: "#9aa0ad" }}>Output Tokens</div>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 24, fontWeight: 600, color: "#f5c842" }}>{formatTokenCount(report.token_total)}</div>
-                <div style={{ fontSize: 11, color: "#9aa0ad" }}>Total Tokens</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Recent Failures */}
-          {report.recent_failures.length > 0 && (
-            <div style={{ background: "#2d1111", border: "1px solid #ff8a8a44", borderRadius: 8, padding: 16, marginBottom: 24 }}>
-              <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#ff8a8a" }}>Recent Failures ({report.recent_failures.length})</h3>
-              <ul style={{ margin: 0, paddingLeft: 20, color: "#ff8a8a" }}>
-                {report.recent_failures.map((taskId, idx) => (
-                  <li key={idx} style={{ marginBottom: 4, fontFamily: "monospace", fontSize: 12 }}>
-                    {shortId(taskId)}
-                  </li>
-                ))}
-              </ul>
+        <div className="config-modal-body" aria-busy={loading}>
+          {loading && (
+            <div className="rm-loading" role="status">
+              <span className="spinner" aria-hidden="true" />
+              Loading project report…
             </div>
           )}
-
-          {/* Recent Tasks */}
-          {report.recent_tasks.length > 0 && (
-            <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16 }}>
-              <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Recent Tasks ({report.recent_tasks.length})</h3>
-              <ul style={{ margin: 0, paddingLeft: 20, color: "#b4b8c6" }}>
-                {report.recent_tasks.map((taskId, idx) => (
-                  <li key={idx} style={{ marginBottom: 4, fontFamily: "monospace", fontSize: 12 }}>
-                    {shortId(taskId)}
-                  </li>
-                ))}
-              </ul>
+          {!loading && error && (
+            <div className="rm-error">
+              <div className="inline-error" role="alert">
+                <Icon name="alert-circle" size={14} />
+                {error}
+              </div>
+              <button type="button" className="primary-button" onClick={() => window.location.reload()}>Retry</button>
             </div>
           )}
-
-          {report.recent_failures.length === 0 && report.recent_tasks.length === 0 && (
-            <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 24, textAlign: "center", color: "#9aa0ad" }}>
-              No recent task activity recorded for this project.
-            </div>
-          )}
+          {ready && <ProjectReportContent report={report} />}
         </div>
 
-        <div className="config-modal-footer" style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 12, borderTop: "1px solid #2f3542" }}>
-          <button className="secondary-button" onClick={onClose}>Close</button>
-        </div>
+        {ready && (
+          <div className="config-modal-footer">
+            <button type="button" className="secondary-button" onClick={onClose}>Close</button>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function ReportCard({ title, value, color }: { title: string; value: string | number; color: string }) {
+function ProjectReportContent({ report }: { report: ProjectReport }) {
+  const completionRatePercent = (report.completion_rate * 100).toFixed(1);
   return (
-    <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, textAlign: "center", borderTop: `3px solid ${color}` }}>
-      <div style={{ fontSize: 28, fontWeight: 600, color }}>{value}</div>
-      <div style={{ fontSize: 11, color: "#9aa0ad", marginTop: 4 }}>{title}</div>
+    <>
+      <div className="rm-stats">
+        <ReportCard title="Total tasks" value={report.total_tasks} />
+        <ReportCard title="Completed" value={report.completed_tasks} tone="success" />
+        <ReportCard title="Failed" value={report.failed_tasks} tone="danger" />
+        <ReportCard title="Cancelled" value={report.cancelled_tasks} />
+        <ReportCard title="Queued" value={report.queued_tasks} />
+        <ReportCard title="Active" value={report.active_tasks} tone="accent" />
+        <ReportCard title="Completion rate" value={`${completionRatePercent}%`} />
+        <ReportCard title="Attempts" value={report.execution_attempts} />
+        <ReportCard title="Retries" value={report.retries} tone="warning" />
+      </div>
+
+      <div className="card rm-card">
+        <h4>Verification summary</h4>
+        <div className="rm-numbers">
+          <div className="rm-number success">
+            <span className="rm-number-value">{report.verification_passed}</span>
+            <span className="rm-number-label">Passed</span>
+          </div>
+          <div className="rm-number danger">
+            <span className="rm-number-value">{report.verification_failed}</span>
+            <span className="rm-number-label">Failed</span>
+          </div>
+          <div className="rm-number">
+            <span className="rm-number-value">{report.verification_passed + report.verification_failed}</span>
+            <span className="rm-number-label">Total runs</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="card rm-card">
+        <h4>Aggregate token usage</h4>
+        <div className="rm-numbers">
+          <div className="rm-number">
+            <span className="rm-number-value">{formatTokenCount(report.token_input)}</span>
+            <span className="rm-number-label">Input tokens</span>
+          </div>
+          <div className="rm-number">
+            <span className="rm-number-value">{formatTokenCount(report.token_output)}</span>
+            <span className="rm-number-label">Output tokens</span>
+          </div>
+          <div className="rm-number">
+            <span className="rm-number-value">{formatTokenCount(report.token_total)}</span>
+            <span className="rm-number-label">Total tokens</span>
+          </div>
+        </div>
+      </div>
+
+      {report.recent_failures.length > 0 && (
+        <div className="card rm-card danger">
+          <div className="rm-card-head">
+            <Icon name="x-circle" size={16} />
+            <h4>Recent failures ({report.recent_failures.length})</h4>
+          </div>
+          <ul className="rm-list mono">
+            {report.recent_failures.map((taskId, idx) => <li key={idx}>{shortId(taskId)}</li>)}
+          </ul>
+        </div>
+      )}
+
+      {report.recent_tasks.length > 0 && (
+        <div className="card rm-card">
+          <h4>Recent tasks ({report.recent_tasks.length})</h4>
+          <ul className="rm-list mono">
+            {report.recent_tasks.map((taskId, idx) => <li key={idx}>{shortId(taskId)}</li>)}
+          </ul>
+        </div>
+      )}
+
+      {report.recent_failures.length === 0 && report.recent_tasks.length === 0 && (
+        <div className="empty-state">
+          <span className="empty-state-icon">
+            <Icon name="report" />
+          </span>
+          <h3>No recent activity</h3>
+          <p>No recent task activity recorded for this project.</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+type StatTone = "accent" | "success" | "warning" | "danger";
+
+function ReportCard({ title, value, tone }: { title: string; value: string | number; tone?: StatTone }) {
+  return (
+    <div className={`card rm-stat ${tone ?? ""}`}>
+      <span className="rm-stat-value">{value}</span>
+      <span className="rm-stat-label">{title}</span>
     </div>
   );
 }

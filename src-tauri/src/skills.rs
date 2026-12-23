@@ -4,10 +4,9 @@
 //! used Agent Skills format: a directory containing a `SKILL.md` file with YAML
 //! frontmatter (`name`, `description`, optional extra keys) and a Markdown body.
 //!
-//! This module deliberately owns a standalone registry. It does **not** inject
-//! skills into prompts. `resolve_skills_for_agent` is the explicit integration
-//! interface for a future coordinated change to prompt/task construction; see
-//! `docs/skills-manager-integration.md`.
+//! The registry is standalone. Skills reach prompts only through
+//! `resolve_skills_for_agent`, which the orchestrator (executor prompts) and the
+//! workspace (planning context) call for skills the user explicitly selected.
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -25,19 +24,15 @@ pub const MAX_IMPORTED_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SkillSource {
     /// Created inside Archify.
+    #[default]
     Managed,
     /// Copied into the Archify library from an existing `SKILL.md`.
     Imported,
     /// A read-only reference discovered in the open project.
     Discovered,
-}
-
-impl Default for SkillSource {
-    fn default() -> Self {
-        Self::Managed
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
@@ -1051,14 +1046,14 @@ pub fn import_skill(
     }
 
     let desired = library_dir.join(&record.name);
-    if let Some(dir) = source_dir.as_deref() {
-        if !paths_equal(dir, &desired) {
-            fs::create_dir_all(&desired)
-                .map_err(|e| format!("Failed to create {}: {}", desired.display(), e))?;
-            if let Err(e) = copy_auxiliary_files(dir, &desired) {
-                let _ = fs::remove_dir_all(&desired);
-                return Err(e);
-            }
+    if let Some(dir) = source_dir.as_deref()
+        && !paths_equal(dir, &desired)
+    {
+        fs::create_dir_all(&desired)
+            .map_err(|e| format!("Failed to create {}: {}", desired.display(), e))?;
+        if let Err(e) = copy_auxiliary_files(dir, &desired) {
+            let _ = fs::remove_dir_all(&desired);
+            return Err(e);
         }
     }
     write_managed_skill(library_dir, &mut record)?;
@@ -1108,10 +1103,7 @@ pub fn discover_project_skills(project_root: &str) -> Vec<SkillRecord> {
             let canonical_file =
                 dunce::canonicalize(&skill_file).unwrap_or_else(|_| skill_file.clone());
             let mut record = SkillRecord {
-                id: format!(
-                    "discovered::{}",
-                    canonical_file.to_string_lossy().to_string()
-                ),
+                id: format!("discovered::{}", canonical_file.to_string_lossy()),
                 name: dir_name.clone(),
                 description: String::new(),
                 category: String::new(),
@@ -1215,7 +1207,7 @@ pub fn discover_project_skills(project_root: &str) -> Vec<SkillRecord> {
 }
 
 // ---------------------------------------------------------------------------
-// Integration interface (deliberately not called by orchestrator.rs)
+// Prompt integration: used for user-selected skills only
 // ---------------------------------------------------------------------------
 
 fn targets_match(record_targets: &[String], agent_kind: Option<&str>) -> bool {
@@ -1238,7 +1230,7 @@ fn targets_match(record_targets: &[String], agent_kind: Option<&str>) -> bool {
 /// block. Skills are never applied implicitly: an empty `selected_ids` always
 /// produces an empty block.
 ///
-/// This is a stable integration point for task/session orchestration. It is not
+/// Used by the orchestrator (executor prompts) and the workspace (planning context).
 pub fn resolve_skills_for_agent(
     store: &SkillStoreFile,
     selected_ids: &[String],
@@ -1357,7 +1349,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_support::scratch_root().join(format!(
             "archify_skills_{}_{}_{}",
             label,
             std::process::id(),

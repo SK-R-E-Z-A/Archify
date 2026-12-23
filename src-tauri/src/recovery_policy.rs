@@ -291,7 +291,7 @@ pub fn evaluate(report: &ExecutionReport) -> PolicyDecision {
                  Review and fix the compilation errors reported in the output \
                  before continuing.\n\nEvidence:\n{}",
                 FailureClass::CompilerError.label(),
-                evidence_for_prompt(&[combined.clone()])
+                evidence_for_prompt(std::slice::from_ref(&combined))
             ),
         );
     }
@@ -305,7 +305,7 @@ pub fn evaluate(report: &ExecutionReport) -> PolicyDecision {
                  Examine the failing tests and fix the underlying logic or \
                  test expectations.\n\nEvidence:\n{}",
                 FailureClass::TestFailure.label(),
-                evidence_for_prompt(&[combined.clone()])
+                evidence_for_prompt(std::slice::from_ref(&combined))
             ),
         );
     }
@@ -371,27 +371,25 @@ pub fn evaluate(report: &ExecutionReport) -> PolicyDecision {
         );
     }
 
-    if let Some(ref reviewer) = report.reviewer_response {
-        if reviewer.verdict == ReviewerVerdict::Blocked {
-            return PolicyDecision::Stop {
-                reason: StopReason::PermanentFailure {
-                    failure_class: FailureClass::ReviewFailure,
-                },
-            };
-        }
+    if let Some(ref reviewer) = report.reviewer_response
+        && reviewer.verdict == ReviewerVerdict::Blocked
+    {
+        return PolicyDecision::Stop {
+            reason: StopReason::PermanentFailure {
+                failure_class: FailureClass::ReviewFailure,
+            },
+        };
     }
 
-    if !report.previous_unresolved_issues.is_empty() {
-        if let Some(ref reviewer) = report.reviewer_response {
-            if !reviewer.unresolved_issues.is_empty()
-                && reviewer.unresolved_issues == report.previous_unresolved_issues
-            {
-                let issue = reviewer.unresolved_issues.join("; ");
-                return PolicyDecision::Stop {
-                    reason: StopReason::RepeatedIdenticalFailure { issue },
-                };
-            }
-        }
+    if !report.previous_unresolved_issues.is_empty()
+        && let Some(ref reviewer) = report.reviewer_response
+        && !reviewer.unresolved_issues.is_empty()
+        && reviewer.unresolved_issues == report.previous_unresolved_issues
+    {
+        let issue = reviewer.unresolved_issues.join("; ");
+        return PolicyDecision::Stop {
+            reason: StopReason::RepeatedIdenticalFailure { issue },
+        };
     }
 
     if let Some(exit_code) = exec.exit_code {
@@ -424,18 +422,18 @@ pub fn evaluate(report: &ExecutionReport) -> PolicyDecision {
         );
     }
 
-    if let Some(ref reviewer) = report.reviewer_response {
-        if reviewer.verdict == ReviewerVerdict::NeedsChanges {
-            let hint = match &reviewer.suggested_fix {
-                Some(fix) if !fix.is_empty() => fix.clone(),
-                _ => format!(
-                    "The reviewer indicated changes are needed: {}. \
+    if let Some(ref reviewer) = report.reviewer_response
+        && reviewer.verdict == ReviewerVerdict::NeedsChanges
+    {
+        let hint = match &reviewer.suggested_fix {
+            Some(fix) if !fix.is_empty() => fix.clone(),
+            _ => format!(
+                "The reviewer indicated changes are needed: {}. \
                      Address the findings and unresolved issues.",
-                    reviewer.findings
-                ),
-            };
-            return retry_or_stop(report, FailureClass::IncompleteWork, hint);
-        }
+                reviewer.findings
+            ),
+        };
+        return retry_or_stop(report, FailureClass::IncompleteWork, hint);
     }
 
     if reviewer_complete {
@@ -484,87 +482,9 @@ pub fn evaluate(report: &ExecutionReport) -> PolicyDecision {
 // Escalation helper
 // ---------------------------------------------------------------------------
 
-/// Returns `Some(reason)` if the task should be escalated to the user for
-/// input before the orchestrator continues.
-///
-/// Escalation triggers:
-/// - `invalid_config_detail` is set.
-/// - Task description contains escalation keywords.
-/// - Reviewer findings contain escalation keywords.
-pub fn should_escalate_to_user(report: &ExecutionReport) -> Option<String> {
-    // Always escalate on invalid config detail.
-    if let Some(ref detail) = report.invalid_config_detail {
-        return Some(format!(
-            "Invalid configuration requires user attention: {detail}"
-        ));
-    }
-
-    let escalation_keywords = ["CONFIRM:", "requires approval", "destructive"];
-
-    // Check task description.
-    for kw in &escalation_keywords {
-        if report.task_description.contains(kw) {
-            return Some(format!(
-                "Task description contains escalation keyword '{kw}' and requires user confirmation."
-            ));
-        }
-    }
-
-    // Check reviewer findings.
-    if let Some(ref reviewer) = report.reviewer_response {
-        for kw in &escalation_keywords {
-            if reviewer.findings.contains(kw) {
-                return Some(format!(
-                    "Reviewer findings contain '{kw}' and require user confirmation."
-                ));
-            }
-        }
-        for issue in &reviewer.unresolved_issues {
-            for kw in &escalation_keywords {
-                if issue.contains(kw) {
-                    return Some(format!(
-                        "Unresolved reviewer issue contains '{kw}' and requires user confirmation."
-                    ));
-                }
-            }
-        }
-    }
-
-    None
-}
-
 // ---------------------------------------------------------------------------
 // Prompt improvement helper
 // ---------------------------------------------------------------------------
-
-/// Returns an improved corrective prompt that incorporates the failure class
-/// and any evidence from previous failures.
-pub fn improve_corrective_prompt(
-    base_prompt: &str,
-    failure_class: &FailureClass,
-    previous_failures: &[String],
-) -> String {
-    let mut parts = Vec::new();
-
-    // Always start with the base prompt.
-    parts.push(base_prompt.to_string());
-
-    // Append failure class context.
-    parts.push(format!(
-        "\n\n[Recovery context: failure class = {}]",
-        failure_class.label()
-    ));
-
-    // Append previous failure evidence.
-    if !previous_failures.is_empty() {
-        parts.push("\n\nPrevious unresolved issues that must be addressed:".to_string());
-        for (i, failure) in previous_failures.iter().enumerate() {
-            parts.push(format!("  {}. {}", i + 1, failure));
-        }
-    }
-
-    parts.join("")
-}
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -1026,50 +946,6 @@ mod tests {
             ..base_report()
         };
         assert_eq!(evaluate(&report), PolicyDecision::Verify);
-    }
-
-    #[test]
-    fn test_improve_corrective_prompt_incorporates_past_failures() {
-        let base = "Fix the bug in module A.";
-        let previous = vec![
-            "Module A still crashes on empty input.".to_string(),
-            "Missing null check in function foo.".to_string(),
-        ];
-        let improved = improve_corrective_prompt(base, &FailureClass::ExecutorCrash, &previous);
-
-        // Must contain the base prompt.
-        assert!(
-            improved.contains(base),
-            "Improved prompt must contain the base prompt"
-        );
-        // Must reference the failure class.
-        assert!(
-            improved.contains(FailureClass::ExecutorCrash.label()),
-            "Improved prompt must reference the failure class label"
-        );
-        // Must reference both past failure items.
-        assert!(
-            improved.contains("Module A still crashes on empty input."),
-            "Improved prompt must include first previous failure"
-        );
-        assert!(
-            improved.contains("Missing null check in function foo."),
-            "Improved prompt must include second previous failure"
-        );
-    }
-
-    #[test]
-    fn test_should_escalate_on_destructive_action() {
-        let report = ExecutionReport {
-            task_description: "Perform destructive cleanup of old data".to_string(),
-            ..base_report()
-        };
-        let result = should_escalate_to_user(&report);
-        assert!(result.is_some(), "Should escalate on destructive task");
-        assert!(
-            result.unwrap().contains("destructive"),
-            "Escalation reason must mention 'destructive'"
-        );
     }
 
     #[test]

@@ -104,15 +104,6 @@ pub fn registered_count() -> usize {
     }
 }
 
-/// Clear the registry. Test-only helper; gated behind `#[cfg(test)]` usage by
-/// convention (the function itself is always compiled so integration tests in
-/// separate crates can call it).
-pub fn clear_registry_for_test() {
-    let reg = registry();
-    let Ok(mut reg) = reg.lock() else { return };
-    reg.clear();
-}
-
 /// Check every registered process for stall conditions and emit lifecycle
 /// events through the monitoring hub.
 ///
@@ -207,12 +198,15 @@ pub fn check_stalls(hub: &MonitoringHub) {
     }
 }
 
-/// Serializes stall-watchdog unit tests so they don't interfere with each
+/// Serializes stall-watchdog unit tests (and tests that run the scheduler,
+/// which checks stalls) so they don't interfere with each
 /// other through the shared global process registry.
 #[cfg(test)]
-static TEST_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static TEST_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
+// TEST_MUTEX only serializes these tests over the global registry; holding it across awaits is the point.
+#[allow(clippy::await_holding_lock)]
 mod tests {
     use super::*;
     use crate::agent_lifecycle::TrackerConfig;

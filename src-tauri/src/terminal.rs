@@ -204,7 +204,7 @@ fn default_shell() -> (PathBuf, Vec<String>) {
                 return (path, Vec::new());
             }
         }
-        return (PathBuf::from("cmd.exe"), Vec::new());
+        (PathBuf::from("cmd.exe"), Vec::new())
     }
 
     #[cfg(not(windows))]
@@ -621,7 +621,7 @@ mod tests {
 
     #[test]
     fn resolve_cwd_prefers_existing_directory_and_falls_back() {
-        let dir = std::env::temp_dir().join("archify-terminal-cwd-test");
+        let dir = crate::test_support::scratch_root().join("archify-terminal-cwd-test");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 

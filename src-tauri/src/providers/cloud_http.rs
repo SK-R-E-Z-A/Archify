@@ -150,18 +150,18 @@ impl CloudHttpPlannerReviewer {
     }
 
     fn resolve_api_key(&self) -> Result<Option<String>, String> {
-        if let Some(ref key) = self.api_key {
-            if !key.trim().is_empty() {
-                return Ok(Some(key.trim().to_string()));
-            }
+        if let Some(ref key) = self.api_key
+            && !key.trim().is_empty()
+        {
+            return Ok(Some(key.trim().to_string()));
         }
 
         // Check environment variables
         for env_var in crate::constants::PROVIDER_CONFIG_KEYS {
-            if let Ok(val) = std::env::var(env_var) {
-                if !val.trim().is_empty() {
-                    return Ok(Some(val.trim().to_string()));
-                }
+            if let Ok(val) = std::env::var(env_var)
+                && !val.trim().is_empty()
+            {
+                return Ok(Some(val.trim().to_string()));
             }
         }
 
@@ -174,10 +174,10 @@ impl CloudHttpPlannerReviewer {
 
     fn redact(&self, input: &str) -> String {
         let mut output = input.to_string();
-        if let Ok(Some(key)) = self.resolve_api_key() {
-            if !key.is_empty() {
-                output = output.replace(&key, "[REDACTED_SECRET]");
-            }
+        if let Ok(Some(key)) = self.resolve_api_key()
+            && !key.is_empty()
+        {
+            output = output.replace(&key, "[REDACTED_SECRET]");
         }
         output
     }
@@ -434,11 +434,16 @@ impl CloudHttpPlannerReviewer {
         };
 
         #[derive(serde::Serialize)]
+        struct StreamOptions {
+            include_usage: bool,
+        }
+        #[derive(serde::Serialize)]
         struct StreamReq {
             model: String,
             messages: Vec<ChatMessage>,
             temperature: f32,
             stream: bool,
+            stream_options: StreamOptions,
             #[serde(skip_serializing_if = "Option::is_none")]
             max_tokens: Option<u32>,
         }
@@ -450,6 +455,10 @@ impl CloudHttpPlannerReviewer {
                 .collect(),
             temperature: 0.7,
             stream: true,
+            // ponytail: servers that reject unknown fields will fail here; add a per-endpoint switch if one shows up.
+            stream_options: StreamOptions {
+                include_usage: true,
+            },
             max_tokens: None,
         };
         let body_str = serde_json::to_string(&body)
@@ -512,6 +521,7 @@ impl CloudHttpPlannerReviewer {
         let mut accumulated = String::new();
         let mut status_code: u16 = 0;
         let mut saw_done = false;
+        let mut stream_usage: Option<StreamUsage> = None;
         let mut stderr_buf = Vec::new();
 
         // Read stderr concurrently-ish: we'll collect after completion; for
@@ -548,14 +558,13 @@ impl CloudHttpPlannerReviewer {
                                 event_data.clear();
                                 if let Some(delta) =
                                     parse_sse_data(&data, &mut saw_done, &mut status_code)?
+                                    && !delta.is_empty()
                                 {
-                                    if !delta.is_empty() {
-                                        accumulated.push_str(&delta);
-                                        on_delta(delta);
-                                    }
+                                    accumulated.push_str(&delta);
+                                    on_delta(delta);
                                 }
-                                if saw_done {
-                                    // finish
+                                if let Some(usage) = stream_usage_from(&data) {
+                                    stream_usage = Some(usage);
                                 }
                             }
                             continue;
@@ -612,11 +621,14 @@ impl CloudHttpPlannerReviewer {
             }
             if !event_data.is_empty() {
                 let data = event_data.join("\\n");
-                if let Some(delta) = parse_sse_data(&data, &mut saw_done, &mut status_code)? {
-                    if !delta.is_empty() {
-                        accumulated.push_str(&delta);
-                        on_delta(delta);
-                    }
+                if let Some(delta) = parse_sse_data(&data, &mut saw_done, &mut status_code)?
+                    && !delta.is_empty()
+                {
+                    accumulated.push_str(&delta);
+                    on_delta(delta);
+                }
+                if let Some(usage) = stream_usage_from(&data) {
+                    stream_usage = Some(usage);
                 }
             }
         }
@@ -634,13 +646,19 @@ impl CloudHttpPlannerReviewer {
             return Err("Chat API returned an empty assistant response.".to_string());
         }
 
-        // If we never saw [DONE], treat as premature termination.
-        if !saw_done {
-            // We still return accumulated text but mark? Return Ok to preserve output.
-            // However requirement says handle premature closure; tests may expect error.
-            // We'll return Ok(accumulated) to avoid discarding partial output.
+        if let Some(u) = stream_usage {
+            self.record_response_usage(
+                &u.raw,
+                u.id.as_deref(),
+                u.model.as_deref(),
+                Some(&u.usage),
+                None,
+                "chat_stream",
+            )?;
         }
 
+        // A stream that closes before [DONE] still returns its partial text, so
+        // no output is discarded (saw_done is deliberately not enforced here).
         Ok(accumulated)
     }
 
@@ -689,7 +707,7 @@ impl CloudHttpPlannerReviewer {
 
         let lines: Vec<&str> = output.stdout.lines().collect();
         let status_code: u16 = lines.last().unwrap_or(&"0").trim().parse().unwrap_or(0);
-        if status_code < 200 || status_code >= 300 {
+        if !(200..300).contains(&status_code) {
             return Err(format!(
                 "Model discovery returned HTTP {}: {}",
                 status_code,
@@ -822,7 +840,7 @@ Do NOT return any commentary outside the JSON block. Ensure the JSON is well-for
                     "Planner API rate limit reached (HTTP 429). Please wait and retry.".to_string(),
                 );
             }
-            if status < 200 || status >= 300 {
+            if !(200..300).contains(&status) {
                 return Err(self.redact(&format!(
                     "Planner API error (HTTP {}): {}",
                     status, resp_text
@@ -1006,7 +1024,7 @@ Do NOT return commentary outside the JSON block."#;
                         .to_string(),
                 );
             }
-            if status < 200 || status >= 300 {
+            if !(200..300).contains(&status) {
                 return Err(self.redact(&format!(
                     "Reviewer API error (HTTP {}): {}",
                     status, resp_text
@@ -1068,6 +1086,110 @@ Do NOT return commentary outside the JSON block."#;
     }
 }
 
+/// Drain the longest valid UTF-8 prefix from `buf`, leaving any trailing
+/// partial codepoint bytes in place for the next chunk.
+fn drain_valid_utf8(buf: &mut Vec<u8>) -> String {
+    match String::from_utf8(buf.clone()) {
+        Ok(s) => {
+            buf.clear();
+            s
+        }
+        Err(e) => {
+            let valid = e.utf8_error().valid_up_to();
+            if valid == 0 {
+                return String::new();
+            }
+            let s = String::from_utf8(buf[..valid].to_vec()).unwrap_or_default();
+            buf.drain(..valid);
+            s
+        }
+    }
+}
+
+/// Final usage object of a streamed completion. OpenAI-compatible servers send
+/// it in a last chunk, and only when the request sets `include_usage`.
+struct StreamUsage {
+    raw: String,
+    id: Option<String>,
+    model: Option<String>,
+    usage: serde_json::Value,
+}
+
+fn stream_usage_from(data: &str) -> Option<StreamUsage> {
+    #[derive(serde::Deserialize)]
+    struct UsageChunk {
+        id: Option<String>,
+        model: Option<String>,
+        usage: Option<serde_json::Value>,
+    }
+    let chunk: UsageChunk = serde_json::from_str(data).ok()?;
+    let usage = chunk.usage.filter(|u| !u.is_null())?;
+    Some(StreamUsage {
+        raw: data.to_string(),
+        id: chunk.id,
+        model: chunk.model,
+        usage,
+    })
+}
+
+/// Parse one SSE `data:` payload. Returns `Some(delta)` when a text delta was
+/// found. Sets `saw_done` when the `[DONE]` marker is encountered.
+fn parse_sse_data(
+    data: &str,
+    saw_done: &mut bool,
+    _status: &mut u16,
+) -> Result<Option<String>, String> {
+    let trimmed = data.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed == "[DONE]" {
+        *saw_done = true;
+        return Ok(None);
+    }
+    // Try to parse as OpenAI-style streaming chunk.
+    #[derive(serde::Deserialize, Default)]
+    struct Delta {
+        content: Option<String>,
+    }
+    #[derive(serde::Deserialize, Default)]
+    struct Choice {
+        delta: Option<Delta>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Chunk {
+        #[serde(default)]
+        choices: Option<Vec<Choice>>,
+        error: Option<ApiErrorResponse>,
+    }
+    match serde_json::from_str::<Chunk>(trimmed) {
+        Ok(chunk) => {
+            if let Some(err) = chunk.error {
+                return Err(format!("Provider stream error: {}", err.message));
+            }
+            let mut delta = String::new();
+            if let Some(choices) = chunk.choices {
+                for c in choices {
+                    if let Some(d) = c.delta
+                        && let Some(content) = d.content
+                    {
+                        delta.push_str(&content);
+                    }
+                }
+            }
+            if delta.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(delta))
+            }
+        }
+        Err(_) => {
+            // Malformed event: ignore rather than failing the whole stream.
+            Ok(None)
+        }
+    }
+}
+
 #[cfg(test)]
 mod stream_tests {
     use super::*;
@@ -1091,6 +1213,15 @@ mod stream_tests {
         };
         let json_some = serde_json::to_string(&req_some).unwrap();
         assert!(json_some.contains(r#""max_tokens":2048"#));
+    }
+
+    #[test]
+    fn stream_usage_chunk_is_captured_and_plain_deltas_are_not() {
+        let usage_chunk = r#"{"id":"gen-1","model":"m","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":5,"total_tokens":8}}"#;
+        let captured = stream_usage_from(usage_chunk).expect("usage chunk is captured");
+        assert_eq!(captured.id.as_deref(), Some("gen-1"));
+        assert!(stream_usage_from(r#"{"choices":[{"delta":{"content":"hi"}}]}"#).is_none());
+        assert!(stream_usage_from(r#"{"usage":null}"#).is_none());
     }
 
     #[test]
@@ -1160,83 +1291,5 @@ mod stream_tests {
         .unwrap();
         assert_eq!(d1, Some("a".to_string()));
         assert_eq!(d2, Some("b".to_string()));
-    }
-}
-
-/// Drain the longest valid UTF-8 prefix from `buf`, leaving any trailing
-/// partial codepoint bytes in place for the next chunk.
-fn drain_valid_utf8(buf: &mut Vec<u8>) -> String {
-    match String::from_utf8(buf.clone()) {
-        Ok(s) => {
-            buf.clear();
-            s
-        }
-        Err(e) => {
-            let valid = e.utf8_error().valid_up_to();
-            if valid == 0 {
-                return String::new();
-            }
-            let s = String::from_utf8(buf[..valid].to_vec()).unwrap_or_default();
-            buf.drain(..valid);
-            s
-        }
-    }
-}
-
-/// Parse one SSE `data:` payload. Returns `Some(delta)` when a text delta was
-/// found. Sets `saw_done` when the `[DONE]` marker is encountered.
-fn parse_sse_data(
-    data: &str,
-    saw_done: &mut bool,
-    _status: &mut u16,
-) -> Result<Option<String>, String> {
-    let trimmed = data.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    if trimmed == "[DONE]" {
-        *saw_done = true;
-        return Ok(None);
-    }
-    // Try to parse as OpenAI-style streaming chunk.
-    #[derive(serde::Deserialize, Default)]
-    struct Delta {
-        content: Option<String>,
-    }
-    #[derive(serde::Deserialize, Default)]
-    struct Choice {
-        delta: Option<Delta>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Chunk {
-        #[serde(default)]
-        choices: Option<Vec<Choice>>,
-        error: Option<ApiErrorResponse>,
-    }
-    match serde_json::from_str::<Chunk>(trimmed) {
-        Ok(chunk) => {
-            if let Some(err) = chunk.error {
-                return Err(format!("Provider stream error: {}", err.message));
-            }
-            let mut delta = String::new();
-            if let Some(choices) = chunk.choices {
-                for c in choices {
-                    if let Some(d) = c.delta {
-                        if let Some(content) = d.content {
-                            delta.push_str(&content);
-                        }
-                    }
-                }
-            }
-            if delta.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(delta))
-            }
-        }
-        Err(_) => {
-            // Malformed event: ignore rather than failing the whole stream.
-            Ok(None)
-        }
     }
 }
