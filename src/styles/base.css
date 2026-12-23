@@ -98,72 +98,174 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: 0.45; }
 :where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--accent); width: 15px; height: 15px; }
 :where(label) { color: var(--text-secondary); font-size: var(--text-sm); }
 
-/* ---- Buttons (existing class names, one look everywhere) ---- */
-.primary-button,
-.secondary-button,
-.ghost-button,
-.danger-button {
+/* ---- Buttons: one family, and the only place buttons are styled ----
+ * Variants  .primary-button    crimson; the one main action of a region
+ *           .secondary-button  raised surface; every other action
+ *           .ghost-button      transparent; low-emphasis actions in toolbars and rows
+ *           .danger-button     destructive; names the action ("Remove project")
+ *           .icon-button       square, icon only (give it aria-label and title); ghost look
+ * Sizes     --control-h by default; .small or .compact use --control-h-sm
+ * States    hover one surface step up; press one step down and 0.5px in; selected with aria-pressed="true"
+ *           (crimson tint); keyboard focus is the 2px crimson :focus-visible ring above; disabled 45% opacity;
+ *           aria-busy="true" while working (put a .spinner inside)
+ * Gold      the primary button's 1px top edge is the only champagne on a button.
+ * A variant only sets the --btn-* properties below; the shared rules turn them into the look.
+ */
+:is(.primary-button, .secondary-button, .ghost-button, .danger-button, .icon-button) {
+  --btn-bg: transparent;
+  --btn-bg-hover: var(--surface-3);
+  --btn-bg-active: var(--surface-4);
+  --btn-fg: var(--text-secondary);
+  --btn-fg-hover: var(--text-primary);
+  --btn-border: transparent;
+  --btn-border-hover: transparent;
+  --btn-shadow: none;
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-1-5);
   min-height: var(--control-h);
   padding: 0 var(--space-3);
-  border: 1px solid transparent;
+  border: 1px solid var(--btn-border);
   border-radius: var(--radius-md);
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  box-shadow: var(--btn-shadow);
   font-size: var(--text-base);
   font-weight: var(--weight-medium);
   line-height: 1;
   white-space: nowrap;
   text-decoration: none;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out);
 }
+:is(.primary-button, .secondary-button, .ghost-button, .danger-button, .icon-button):hover:not(:disabled, [aria-busy="true"]) {
+  background: var(--btn-bg-hover);
+  border-color: var(--btn-border-hover);
+  color: var(--btn-fg-hover);
+}
+:is(.primary-button, .secondary-button, .ghost-button, .danger-button, .icon-button):active:not(:disabled, [aria-busy="true"]) {
+  background: var(--btn-bg-active);
+  box-shadow: none;
+  transform: translateY(0.5px);
+}
+:is(.primary-button, .secondary-button, .ghost-button, .danger-button, .icon-button):disabled { --btn-shadow: none; }
+:is(.primary-button, .secondary-button, .ghost-button, .danger-button, .icon-button)[aria-busy="true"] { cursor: progress; }
+
 .primary-button {
-  background: var(--accent);
-  color: var(--text-on-accent);
-  border-color: var(--accent-active);
-  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --btn-bg: var(--accent);
+  --btn-bg-hover: var(--accent-hover);
+  --btn-bg-active: var(--accent-active);
+  --btn-fg: var(--text-on-accent);
+  --btn-fg-hover: var(--text-on-accent);
+  --btn-border: var(--accent-active);
+  --btn-border-hover: var(--accent-active);
+  --btn-shadow: var(--shadow-sm), inset 0 1px 0 color-mix(in srgb, var(--highlight) 40%, transparent);
 }
-.primary-button:hover:not(:disabled) { background: var(--accent-hover); }
-.primary-button:active:not(:disabled) { background: var(--accent-active); }
-.secondary-button {
-  background: var(--surface-2);
-  color: var(--text-primary);
-  border-color: var(--border-default);
-  box-shadow: var(--hairline-highlight);
+:is(.secondary-button) {
+  --btn-bg: var(--surface-2);
+  --btn-fg: var(--text-primary);
+  --btn-border: var(--border-default);
+  --btn-border-hover: var(--border-strong);
+  --btn-shadow: var(--hairline-highlight), var(--shadow-sm);
 }
-.secondary-button:hover:not(:disabled) { background: var(--surface-3); border-color: var(--border-strong); }
-.secondary-button.nav-active,
-.secondary-button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--text-primary); }
-.ghost-button { background: transparent; color: var(--text-secondary); }
-.ghost-button:hover:not(:disabled) { background: var(--surface-3); color: var(--text-primary); }
-.danger-button { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
-.danger-button:hover:not(:disabled) { background: var(--danger); color: var(--text-on-accent); border-color: var(--danger); }
-:is(.primary-button, .secondary-button, .ghost-button, .danger-button).compact,
-:is(.primary-button, .secondary-button, .ghost-button, .danger-button).small {
+.danger-button {
+  --btn-bg: var(--danger-soft);
+  --btn-bg-hover: color-mix(in srgb, var(--danger) 20%, transparent);
+  --btn-bg-active: color-mix(in srgb, var(--danger) 28%, transparent);
+  --btn-fg: var(--danger);
+  --btn-fg-hover: var(--danger);
+  --btn-border: var(--danger-border);
+  --btn-border-hover: var(--danger);
+}
+/* Selected toggle (aria-pressed="true"; .active is the older spelling on icon buttons). */
+:is(.secondary-button, .ghost-button, .icon-button):is([aria-pressed="true"], .active) {
+  --btn-bg: var(--accent-soft);
+  --btn-bg-hover: var(--accent-soft);
+  --btn-fg: var(--text-primary);
+  --btn-border: var(--accent-border);
+  --btn-border-hover: var(--accent-border);
+}
+.icon-button:is([aria-pressed="true"], .active) { --btn-fg: var(--accent-text); --btn-fg-hover: var(--accent-text); }
+
+:is(.primary-button, .secondary-button, .ghost-button, .danger-button):is(.small, .compact) {
+  gap: var(--space-1);
   min-height: var(--control-h-sm);
   padding: 0 var(--space-2);
-  font-size: var(--text-sm);
   border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
 }
-.full-width { width: 100%; }
-
 .icon-button {
-  display: inline-grid;
-  place-items: center;
   flex: none;
   width: var(--control-h);
   height: var(--control-h);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
+  padding: 0;
   font-size: var(--text-lg);
-  line-height: 1;
 }
-.icon-button:hover:not(:disabled) { background: var(--surface-3); color: var(--text-primary); }
-.icon-button[aria-pressed="true"], .icon-button.active { background: var(--accent-soft); color: var(--accent-text); }
-.icon-button.small { width: var(--control-h-sm); height: var(--control-h-sm); font-size: var(--text-md); border-radius: var(--radius-sm); }
-.icon-button > svg, .primary-button > svg, .secondary-button > svg, .ghost-button > svg, .danger-button > svg { width: 1.15em; height: 1.15em; flex: none; }
+.icon-button.small {
+  width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
+}
+:is(.icon-button, .primary-button, .secondary-button, .ghost-button, .danger-button) > svg { width: 1.15em; height: 1.15em; flex: none; }
+:is(.primary-button, .danger-button) .spinner {
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: currentColor;
+}
+.full-width { width: 100%; }
+
+/* ---- Tabs: <div class="tabs" role="tablist"> > <button class="tab" role="tab" aria-selected> ---- */
+.tabs { display: flex; align-items: stretch; gap: var(--space-1); border-bottom: 1px solid var(--border-subtle); }
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+.tab::after {
+  content: "";
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: -1px;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.tab:hover { background: var(--surface-2); color: var(--text-secondary); }
+.tab:is([aria-selected="true"], .selected, .active) { color: var(--text-primary); }
+.tab:is([aria-selected="true"], .selected, .active)::after { transform: scaleX(1); }
+.tab:active { transform: none; }
+.tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
 
 /* ---- Surfaces ---- */
 .card {

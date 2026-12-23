@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { TaskRecord } from "../../types";
 import { TASK_STATE_LABELS, describeError, isTerminalTask, taskStateClass, graphProgress, formatTimestamp } from "../../lib/task";
 import { HistoryDetail } from "./TaskCards";
+import { Icon } from "../Icon";
 
 export function TaskHistoryModal({
   isOpen,
@@ -71,9 +72,7 @@ export function TaskHistoryModal({
             >
               {loading ? "Loading..." : "Refresh"}
             </button>
-            <button className="icon-button small" onClick={onClose} title="Close">
-              ×
-            </button>
+            <button type="button" className="icon-button small" onClick={onClose} title="Close (Esc)" aria-label="Close"><Icon name="x" size={14} /></button>
           </div>
         </div>
 

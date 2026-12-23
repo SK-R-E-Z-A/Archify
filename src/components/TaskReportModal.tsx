@@ -1,5 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Icon } from "./Icon";
+import { TaskStateChip } from "./task/TaskStatus";
+import type { TaskState } from "../types";
+import "./ReportModal.css";
 
 export type TaskReport = {
   task_id: string;
@@ -27,6 +31,8 @@ export type TaskReport = {
   token_total: number | null;
   known_facts: string[];
   unavailable: string[];
+  /** Archify's own error for the task, if any (the backend also folds it into remaining_issues). */
+  error?: string | null;
 };
 
 export type VerificationResult = {
@@ -60,31 +66,19 @@ type ProjectRecord = {
   archived?: boolean;
 };
 
-const STATUS_COLORS: Record<string, string> = {
-  completed: "#73c69c",
-  failed: "#ff8a8a",
-  cancelled: "#f5c842",
-  executing: "var(--accent-text)",
-  verifying: "var(--accent-text)",
-  reviewing: "var(--accent-text)",
-  retrying: "#f5c842",
-  queued: "#9aa0ad",
-  planning: "var(--accent-text)",
-  awaiting_approval: "#f5c842",
-};
+// Status tones come from the shared .chip classes (base.css); anything unknown stays neutral.
+const VERIFICATION_TONE: Record<string, string> = { passed: "success", failed: "danger" };
+const REVIEW_TONE: Record<string, string> = { complete: "success", needs_changes: "warning", blocked: "danger" };
 
-const VERIFICATION_STATUS_COLORS: Record<string, string> = {
-  passed: "#73c69c",
-  failed: "#ff8a8a",
-  skipped: "#9aa0ad",
-  unavailable: "#9aa0ad",
-};
+function sentence(value: string): string {
+  const text = value.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
-const REVIEW_VERDICT_COLORS: Record<string, string> = {
-  complete: "#73c69c",
-  needs_changes: "#f5c842",
-  blocked: "#ff8a8a",
-};
+/** The backend sends the state's Debug name lowercased ("awaitingapproval"); map it to the TaskState key. */
+function reportState(status: string): TaskState {
+  return (status === "awaitingapproval" ? "awaiting_approval" : status) as TaskState;
+}
 
 function formatTimestamp(value: string): string {
   const date = new Date(value);
@@ -128,6 +122,7 @@ export function TaskReportModal({
   const [report, setReport] = useState<TaskReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isOpen && taskId) {
@@ -140,289 +135,331 @@ export function TaskReportModal({
     }
   }, [isOpen, taskId]);
 
+  useEffect(() => {
+    if (isOpen) dialogRef.current?.focus();
+  }, [isOpen]);
+
   const projectName = (id: string | null | undefined) => {
     if (!id) return "Unknown project";
     return projects.find((p) => p.id === id)?.name ?? id;
   };
 
-  const getStatusLabel = (status: string) => {
-    return status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, " ");
-  };
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onClose();
+    }
+  }
 
   if (!isOpen) return null;
+  if (!loading && !error && !report) return null;
 
-  if (loading) {
-    return (
-      <div className="config-modal-backdrop" onClick={onClose}>
-        <div className="config-modal report-modal" style={{ width: "min(900px, 96vw)", maxHeight: "90vh" }} onClick={(e) => e.stopPropagation()}>
-          <div className="config-modal-header">
-            <h2>Task Execution Report</h2>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
-          </div>
-          <div className="config-modal-body" style={{ padding: 24, textAlign: "center", color: "#9aa0ad" }}>
-            Loading task report…
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="config-modal-backdrop" onClick={onClose}>
-        <div className="config-modal report-modal" style={{ width: "min(900px, 96vw)", maxHeight: "90vh" }} onClick={(e) => e.stopPropagation()}>
-          <div className="config-modal-header">
-            <h2>Task Execution Report</h2>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
-          </div>
-          <div className="config-modal-body" style={{ padding: 24 }}>
-            <div className="inline-error">{error}</div>
-            <button className="primary-button" onClick={() => window.location.reload()} style={{ marginTop: 12 }}>Retry</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!report) return null;
-
-  const statusColor = STATUS_COLORS[report.status] || "var(--accent-text)";
+  const ready = !loading && !error && report;
 
   return (
     <div className="config-modal-backdrop" onClick={onClose}>
       <div
-        className="config-modal report-modal"
+        ref={dialogRef}
+        className="config-modal report-modal rm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="task-report-title"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        style={{ width: "min(900px, 96vw)", maxHeight: "90vh", display: "flex", flexDirection: "column" }}
+        onKeyDown={onKeyDown}
       >
-        <div className="config-modal-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-          <div>
-            <h2 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-              Task Execution Report
-              <span style={{ fontSize: 12, padding: "2px 8px", borderRadius: 12, background: `${statusColor}22`, color: statusColor, fontWeight: 600, textTransform: "capitalize" }}>
-                {getStatusLabel(report.status)}
-              </span>
+        <div className="config-modal-header">
+          <div className="rm-heading">
+            <h2 id="task-report-title" className="rm-title">
+              Task execution report
+              {ready && <TaskStateChip task={{ state: reportState(report.status), error: report.error }} />}
             </h2>
-            <div style={{ fontSize: 12, color: "#9aa0ad" }}>Task {shortId(report.task_id)}</div>
+            {ready && <div className="rm-subtitle mono">Task {shortId(report.task_id)}</div>}
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="secondary-button" onClick={() => { if (onRefresh) onRefresh(); }} disabled={loading}>
-              {loading ? "Refreshing..." : "Refresh"}
+          <div className="rm-header-actions">
+            {ready && (
+              <button type="button" className="secondary-button small" onClick={() => { if (onRefresh) onRefresh(); }} disabled={loading} aria-busy={loading}>
+                {loading ? "Refreshing..." : "Refresh"}
+              </button>
+            )}
+            <button type="button" className="icon-button small" onClick={onClose} aria-label="Close report" title="Close">
+              <Icon name="x" />
             </button>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
           </div>
         </div>
 
-        <div className="config-modal-body" style={{ flex: 1, overflowY: "auto", padding: 16 }}>
-          {/* Header Info */}
-          <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
-              <div><strong>Original Request</strong> <p style={{ margin: "4px 0 0", color: "#b4b8c6", whiteSpace: "pre-wrap" }}>{report.original_request}</p></div>
-              <div><strong>Project</strong> <span style={{ color: "#b4b8c6" }}>{report.project_name || projectName(report.project_id)}</span></div>
-              <div><strong>Created</strong> <span style={{ color: "#b4b8c6" }}>{formatTimestamp(report.created_at)}</span></div>
-              <div><strong>Updated</strong> <span style={{ color: "#b4b8c6" }}>{formatTimestamp(report.updated_at)}</span></div>
-              <div><strong>Elapsed Time</strong> <span style={{ color: "#b4b8c6" }}>{formatDuration(report.elapsed_ms)}</span></div>
-              <div><strong>Execution Attempts</strong> <span style={{ color: "#b4b8c6" }}>{report.execution_attempts}</span></div>
-              <div><strong>Retries</strong> <span style={{ color: "#b4b8c6" }}>{report.retries}</span></div>
-              <div><strong>Corrections</strong> <span style={{ color: "#b4b8c6" }}>{report.corrections}</span></div>
-              <div><strong>Files Changed</strong> <span style={{ color: "#b4b8c6" }}>{report.files_changed.created.length + report.files_changed.modified.length + report.files_changed.deleted.length}</span></div>
-            </div>
-          </div>
-
-          {/* Planning Summary */}
-          {report.planning_summary && (
-            <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-              <h3 style={{ margin: "0 0 8px", fontSize: 14, color: "#e3e5ec" }}>Planning Summary</h3>
-              <p style={{ margin: 0, color: "#b4b8c6", whiteSpace: "pre-wrap" }}>{report.planning_summary}</p>
+        <div className="config-modal-body" aria-busy={loading}>
+          {loading && (
+            <div className="rm-loading" role="status">
+              <span className="spinner" aria-hidden="true" />
+              Loading task report…
             </div>
           )}
-
-          {/* Agents & Models */}
-          {(report.agents.length > 0 || report.models.length > 0) && (
-            <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-              <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Agents & Models</h3>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-                <div>
-                  <strong style={{ color: "#9aa0ad", fontSize: 11 }}>Agents</strong>
-                  <ul style={{ margin: "4px 0 0 20", color: "#b4b8c6" }}>
-                    {report.agents.map((a) => <li key={a}>{a}</li>)}
-                    {report.agents.length === 0 && <li style={{ color: "#9aa0ad" }}>None recorded</li>}
-                  </ul>
-                </div>
-                <div>
-                  <strong style={{ color: "#9aa0ad", fontSize: 11 }}>Models</strong>
-                  <ul style={{ margin: "4px 0 0 20", color: "#b4b8c6" }}>
-                    {report.models.map((m) => <li key={m}>{m}</li>)}
-                    {report.models.length === 0 && <li style={{ color: "#9aa0ad" }}>None recorded</li>}
-                  </ul>
-                </div>
+          {!loading && error && (
+            <div className="rm-error">
+              <div className="inline-error" role="alert">
+                <Icon name="alert-circle" size={14} />
+                {error}
               </div>
+              <button type="button" className="primary-button" onClick={() => window.location.reload()}>Retry</button>
             </div>
           )}
-
-          {/* Verification Results */}
-          {report.verification_results.length > 0 && (
-            <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-              <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Verification Results ({report.verification_results.length})</h3>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {report.verification_results.map((v, idx) => (
-                  <details key={idx} style={{ background: "var(--surface-3)", border: "1px solid #2f3542", borderRadius: 4, overflow: "hidden" }}>
-                    <summary style={{ display: "flex", alignItems: "center", gap: 8, padding: 12, cursor: "pointer" }}>
-                      <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${VERIFICATION_STATUS_COLORS[v.status] || "#9aa0ad"}22`, color: VERIFICATION_STATUS_COLORS[v.status] || "#9aa0ad", fontWeight: 500, textTransform: "uppercase" }}>
-                        {v.status.charAt(0).toUpperCase() + v.status.slice(1)}
-                      </span>
-                      <span style={{ fontFamily: "monospace", color: "#b4b8c6" }}>{v.command}</span>
-                      {v.exit_code !== null && <span style={{ fontSize: 11, color: "#9aa0ad" }}>exit {v.exit_code}</span>}
-                    </summary>
-                    {v.output.trim() ? (
-                      <pre style={{ margin: 0, padding: "0 12 12", fontSize: 11, overflow: "auto", maxHeight: 300 }}>{v.output}</pre>
-                    ) : (
-                      <p style={{ margin: 0, padding: "0 12 12", color: "#9aa0ad" }}>No output captured</p>
-                    )}
-                  </details>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Review Results */}
-          {report.review_results.length > 0 && (
-            <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-              <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Review Results ({report.review_results.length})</h3>
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                {report.review_results.map((r, idx) => (
-                  <div key={idx} style={{ background: "var(--surface-3)", border: "1px solid #2f3542", borderRadius: 8, padding: 12 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                      <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 12, background: `${REVIEW_VERDICT_COLORS[r.verdict] || "#9aa0ad"}22`, color: REVIEW_VERDICT_COLORS[r.verdict] || "#9aa0ad", fontWeight: 500, textTransform: "capitalize" }}>
-                        {r.verdict.charAt(0).toUpperCase() + r.verdict.slice(1).replace("_", " ")}
-                      </span>
-                    </div>
-                    <p style={{ margin: "0 0 8px", color: "#b4b8c6" }}>{r.findings}</p>
-                    {r.unresolved_issues.length > 0 && (
-                      <div>
-                        <strong style={{ color: "#ff8a8a", fontSize: 12 }}>Unresolved Issues</strong>
-                        <ul style={{ margin: "4px 0 0 20", color: "#b4b8c6" }}>
-                          {r.unresolved_issues.map((issue, i) => <li key={i}>{issue}</li>)}
-                        </ul>
-                      </div>
-                    )}
-                    {r.suggested_fix && (
-                      <details style={{ marginTop: 8 }}>
-                        <summary style={{ fontSize: 11, color: "var(--accent-text)", cursor: "pointer" }}>Suggested Fix</summary>
-                        <p style={{ marginTop: 8, color: "#b4b8c6" }}>{r.suggested_fix}</p>
-                      </details>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Files Changed */}
-          {report.files_changed.created.length > 0 || report.files_changed.modified.length > 0 || report.files_changed.deleted.length > 0 && (
-            <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-              <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Files Changed</h3>
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                {report.files_changed.created.length > 0 && (
-                  <div>
-                    <strong style={{ color: "#73c69c" }}>Created ({report.files_changed.created.length})</strong>
-                    <ul style={{ margin: "4px 0 0 20", color: "#b4b8c6", fontSize: 12, fontFamily: "monospace" }}>
-                      {report.files_changed.created.map((f) => <li key={f}>{f}</li>)}
-                    </ul>
-                  </div>
-                )}
-                {report.files_changed.modified.length > 0 && (
-                  <div>
-                    <strong style={{ color: "#f5c842" }}>Modified ({report.files_changed.modified.length})</strong>
-                    <ul style={{ margin: "4px 0 0 20", color: "#b4b8c6", fontSize: 12, fontFamily: "monospace" }}>
-                      {report.files_changed.modified.map((f) => <li key={f}>{f}</li>)}
-                    </ul>
-                  </div>
-                )}
-                {report.files_changed.deleted.length > 0 && (
-                  <div>
-                    <strong style={{ color: "#ff8a8a" }}>Deleted ({report.files_changed.deleted.length})</strong>
-                    <ul style={{ margin: "4px 0 0 20", color: "#b4b8c6", fontSize: 12, fontFamily: "monospace" }}>
-                      {report.files_changed.deleted.map((f) => <li key={f}>{f}</li>)}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Tests & Commands */}
-          {report.tests_and_commands.length > 0 && (
-            <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-              <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Tests & Commands Executed</h3>
-              <ul style={{ margin: 0, paddingLeft: 20, color: "#b4b8c6" }}>
-                {report.tests_and_commands.map((cmd, idx) => (
-                  <li key={idx} style={{ fontFamily: "monospace", fontSize: 12, marginBottom: 4 }}>{cmd}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Final Outcome */}
-          <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-            <h3 style={{ margin: "0 0 8px", fontSize: 14, color: "#e3e5ec" }}>Final Outcome</h3>
-            <p style={{ margin: 0, color: "#b4b8c6", fontWeight: 500 }}>{report.final_outcome}</p>
-          </div>
-
-          {/* Remaining Issues */}
-          {report.remaining_issues.length > 0 && (
-            <div style={{ background: "#2d1111", border: "1px solid #ff8a8a44", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-              <h3 style={{ margin: "0 0 8px", fontSize: 14, color: "#ff8a8a" }}>Remaining Issues ({report.remaining_issues.length})</h3>
-              <ul style={{ margin: 0, paddingLeft: 20, color: "#ff8a8a" }}>
-                {report.remaining_issues.map((issue, idx) => <li key={idx}>{issue}</li>)}
-              </ul>
-            </div>
-          )}
-
-          {/* Token Usage */}
-          <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-            <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Token Usage</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 24, fontWeight: 600, color: "var(--accent-text)" }}>{formatTokenCount(report.token_input)}</div>
-                <div style={{ fontSize: 11, color: "#9aa0ad" }}>Input Tokens</div>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 24, fontWeight: 600, color: "#73c69c" }}>{formatTokenCount(report.token_output)}</div>
-                <div style={{ fontSize: 11, color: "#9aa0ad" }}>Output Tokens</div>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 24, fontWeight: 600, color: "#f5c842" }}>{formatTokenCount(report.token_total)}</div>
-                <div style={{ fontSize: 11, color: "#9aa0ad" }}>Total Tokens</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Known Facts */}
-          {report.known_facts.length > 0 && (
-            <div style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16, marginBottom: 16 }}>
-              <h3 style={{ margin: "0 0 8px", fontSize: 14, color: "#e3e5ec" }}>Known Facts</h3>
-              <ul style={{ margin: 0, paddingLeft: 20, color: "#b4b8c6" }}>
-                {report.known_facts.map((fact, idx) => <li key={idx}>{fact}</li>)}
-              </ul>
-            </div>
-          )}
-
-          {/* Unavailable Data */}
-          {report.unavailable.length > 0 && (
-            <div style={{ background: "#2d2510", border: "1px solid #f5c84244", borderRadius: 8, padding: 16 }}>
-              <h3 style={{ margin: "0 0 8px", fontSize: 14, color: "#f5c842" }}>Unavailable Data</h3>
-              <ul style={{ margin: 0, paddingLeft: 20, color: "#f5c842" }}>
-                {report.unavailable.map((item, idx) => <li key={idx}>{item}</li>)}
-              </ul>
-            </div>
-          )}
+          {ready && <TaskReportContent report={report} projectName={projectName} />}
         </div>
 
-        <div className="config-modal-footer" style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 12, borderTop: "1px solid #2f3542" }}>
-          <button className="secondary-button" onClick={onClose}>Close</button>
-        </div>
+        {ready && (
+          <div className="config-modal-footer">
+            <button type="button" className="secondary-button" onClick={onClose}>Close</button>
+          </div>
+        )}
       </div>
     </div>
+  );
+}
+
+function TaskReportContent({ report, projectName }: { report: TaskReport; projectName: (id: string | null | undefined) => string }) {
+  const files = report.files_changed;
+  const fileCount = files.created.length + files.modified.length + files.deleted.length;
+  // remaining_issues = the last review's unresolved issues (agent claim) plus Archify's own error (observed).
+  const claimedIssues = report.remaining_issues.filter((issue) => issue !== report.error);
+  const fileGroups = [
+    { label: "Created", tone: "success", items: files.created },
+    { label: "Modified", tone: "warning", items: files.modified },
+    { label: "Deleted", tone: "danger", items: files.deleted },
+  ].filter((group) => group.items.length > 0);
+  const hasClaims = Boolean(report.planning_summary) || report.review_results.length > 0 || claimedIssues.length > 0;
+
+  return (
+    <>
+      <section className="rm-group" aria-labelledby="rm-observed">
+        <div className="rm-group-head">
+          <Icon name="eye" size={14} />
+          <h3 id="rm-observed" className="eyebrow">Observed by Archify</h3>
+        </div>
+
+        <div className="card rm-card">
+          <dl className="rm-facts">
+            <div className="rm-fact wide">
+              <dt>Original request</dt>
+              <dd className="rm-text">{report.original_request}</dd>
+            </div>
+            <div className="rm-fact">
+              <dt>Final outcome</dt>
+              <dd className="rm-outcome">{report.final_outcome}</dd>
+            </div>
+            <div className="rm-fact">
+              <dt>Project</dt>
+              <dd>{report.project_name || projectName(report.project_id)}</dd>
+            </div>
+            <div className="rm-fact">
+              <dt>Created</dt>
+              <dd>{formatTimestamp(report.created_at)}</dd>
+            </div>
+            <div className="rm-fact">
+              <dt>Updated</dt>
+              <dd>{formatTimestamp(report.updated_at)}</dd>
+            </div>
+            <div className="rm-fact">
+              <dt>Elapsed time</dt>
+              <dd>{formatDuration(report.elapsed_ms)}</dd>
+            </div>
+            <div className="rm-fact">
+              <dt>Execution attempts</dt>
+              <dd>{report.execution_attempts}</dd>
+            </div>
+            <div className="rm-fact">
+              <dt>Retries</dt>
+              <dd>{report.retries}</dd>
+            </div>
+            <div className="rm-fact">
+              <dt>Corrections</dt>
+              <dd>{report.corrections}</dd>
+            </div>
+            <div className="rm-fact">
+              <dt>Files changed</dt>
+              <dd>{fileCount}</dd>
+            </div>
+          </dl>
+        </div>
+
+        {report.error && (
+          <div className="card rm-card danger">
+            <div className="rm-card-head">
+              <Icon name="x-circle" size={16} />
+              <h4>Error</h4>
+            </div>
+            <p className="rm-text">{report.error}</p>
+          </div>
+        )}
+
+        {report.verification_results.length > 0 && (
+          <div className="card rm-card">
+            <h4>Verification results ({report.verification_results.length})</h4>
+            <div className="rm-stack">
+              {report.verification_results.map((v, idx) => (
+                <details key={idx} className="rm-disclosure">
+                  <summary className="rm-summary">
+                    <span className={`chip ${VERIFICATION_TONE[v.status] ?? ""}`}>{sentence(v.status)}</span>
+                    <span className="mono truncate rm-command">{v.command}</span>
+                    {v.exit_code !== null && <span className="rm-meta">exit {v.exit_code}</span>}
+                    <Icon name="chevron-down" size={14} className="rm-chevron" />
+                  </summary>
+                  {v.output.trim() ? (
+                    <pre className="rm-output">{v.output}</pre>
+                  ) : (
+                    <p className="muted-note rm-output-empty">No output captured</p>
+                  )}
+                </details>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {fileGroups.length > 0 && (
+          <div className="card rm-card">
+            <h4>Files changed</h4>
+            {fileGroups.map((group) => (
+              <div key={group.label} className="rm-file-group">
+                <span>
+                  <span className={`chip ${group.tone}`}>
+                    {group.label} ({group.items.length})
+                  </span>
+                </span>
+                <ul className="rm-list mono">
+                  {group.items.map((f) => <li key={f}>{f}</li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {report.tests_and_commands.length > 0 && (
+          <div className="card rm-card">
+            <h4>Tests and commands executed</h4>
+            <ul className="rm-list mono">
+              {report.tests_and_commands.map((cmd, idx) => <li key={idx}>{cmd}</li>)}
+            </ul>
+          </div>
+        )}
+
+        {(report.agents.length > 0 || report.models.length > 0) && (
+          <div className="card rm-card">
+            <h4>Agents and models</h4>
+            <div className="rm-columns">
+              <div className="rm-column">
+                <span className="rm-label">Agents</span>
+                <ul className="rm-list">
+                  {report.agents.map((a) => <li key={a}>{a}</li>)}
+                  {report.agents.length === 0 && <li className="rm-none">None recorded</li>}
+                </ul>
+              </div>
+              <div className="rm-column">
+                <span className="rm-label">Models</span>
+                <ul className="rm-list">
+                  {report.models.map((m) => <li key={m}>{m}</li>)}
+                  {report.models.length === 0 && <li className="rm-none">None recorded</li>}
+                </ul>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="card rm-card">
+          <h4>Token usage</h4>
+          <div className="rm-numbers">
+            <div className="rm-number">
+              <span className="rm-number-value">{formatTokenCount(report.token_input)}</span>
+              <span className="rm-number-label">Input tokens</span>
+            </div>
+            <div className="rm-number">
+              <span className="rm-number-value">{formatTokenCount(report.token_output)}</span>
+              <span className="rm-number-label">Output tokens</span>
+            </div>
+            <div className="rm-number">
+              <span className="rm-number-value">{formatTokenCount(report.token_total)}</span>
+              <span className="rm-number-label">Total tokens</span>
+            </div>
+          </div>
+        </div>
+
+        {report.known_facts.length > 0 && (
+          <div className="card rm-card">
+            <h4>Known facts</h4>
+            <ul className="rm-list">
+              {report.known_facts.map((fact, idx) => <li key={idx}>{fact}</li>)}
+            </ul>
+          </div>
+        )}
+
+        {report.unavailable.length > 0 && (
+          <div className="card rm-card warning">
+            <div className="rm-card-head">
+              <Icon name="alert" size={16} />
+              <h4>Unavailable data</h4>
+            </div>
+            <ul className="rm-list">
+              {report.unavailable.map((item, idx) => <li key={idx}>{item}</li>)}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {hasClaims && (
+        <section className="rm-group" aria-labelledby="rm-claimed">
+          <div className="rm-group-head">
+            <Icon name="sparkle" size={14} />
+            <h3 id="rm-claimed" className="eyebrow">Reported by the agents</h3>
+            <span className="rm-group-note">(not independently verified)</span>
+          </div>
+
+          {report.planning_summary && (
+            <div className="card rm-card claimed">
+              <h4>Planning summary</h4>
+              <p className="rm-text">{report.planning_summary}</p>
+            </div>
+          )}
+
+          {report.review_results.length > 0 && (
+            <div className="card rm-card claimed">
+              <h4>Review results ({report.review_results.length})</h4>
+              {report.review_results.map((r, idx) => (
+                <div key={idx} className="rm-review">
+                  <span>
+                    <span className={`chip ${REVIEW_TONE[r.verdict] ?? ""}`}>{sentence(r.verdict)}</span>
+                  </span>
+                  <p className="rm-text">{r.findings}</p>
+                  {r.unresolved_issues.length > 0 && (
+                    <div className="rm-review-issues">
+                      <h5>Unresolved issues</h5>
+                      <ul className="rm-list">
+                        {r.unresolved_issues.map((issue, i) => <li key={i}>{issue}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  {r.suggested_fix && (
+                    <details className="rm-fix">
+                      <summary>
+                        <Icon name="chevron-right" size={12} />
+                        Suggested fix
+                      </summary>
+                      <p className="rm-text">{r.suggested_fix}</p>
+                    </details>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {claimedIssues.length > 0 && (
+            <div className="card rm-card claimed">
+              <h4>Remaining issues ({claimedIssues.length})</h4>
+              <ul className="rm-list">
+                {claimedIssues.map((issue, idx) => <li key={idx}>{issue}</li>)}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+    </>
   );
 }

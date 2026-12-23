@@ -7,7 +7,7 @@ Archify is a Tauri desktop application (Rust backend + React/TypeScript frontend
 - **Backend**: Rust (Tauri v2) at `src-tauri/`
 - **Frontend**: React 19 / TypeScript / Vite at `src/`
 - **Design**: Archify identity: black / crimson / champagne-gold, Dark Red default plus a Light theme. Tokens in `src/styles/tokens.css`, rules in `docs/DESIGN_SYSTEM.md`, spec in `docs/UI_VISION.md`.
-- **Test Suite**: 354 Rust tests passing (4 ignored) and 73 frontend tests (`npm test`).
+- **Test Suite**: 354 Rust tests passing (4 ignored) and 81 frontend tests (`npm test`).
 
 ---
 
@@ -322,6 +322,35 @@ Archify is a Tauri desktop application (Rust backend + React/TypeScript frontend
 **Status**: ✅ **COMPLETE**
 
 ## Persistent Project Change Log
+
+### 2026-12-23 — Notifications, Activity, one button system
+
+**Task**: Notifications and Activity panels didn't work properly; old button styles were still visible. Make every button one fluent system that matches the app.
+
+**Root cause (buttons)**: `App.css` loads after `base.css` and still defined `.primary-button`, `.secondary-button`, `.icon-button`, `.danger-button`, `.send-button` with the old blue/grey values, so the legacy rules won. They are deleted; `base.css` is now the only place buttons are styled.
+
+**Changes**:
+- **Buttons** (`src/styles/base.css`): variants set `--btn-*` properties, shared rules apply them. Primary (crimson, 1px champagne top edge, the only gold on a button), secondary, ghost, danger, icon, `.small`. Hover one step lighter, press one step darker + 0.5px down, `aria-pressed` = selected, `aria-busy` + `.spinner` = loading, focus ring kept, per-property transitions on motion tokens. New `.tabs`/`.tab`/`.tab-count`. Documented in `docs/DESIGN_SYSTEM.md`.
+- **Notifications** (`NotificationPanel.tsx` + `.css` + test): fixed an endless reload loop, "Load more" replacing instead of appending, list vanishing on refresh, wrong unread counts, filter menus built from one page, stale project filter, no live updates, no keyboard/Esc, `window.confirm` for Clear all. App.tsx seeds the bell badge from `get_notification_unread_count` and passes `onUnreadCountChange`.
+- **Activity** (`ActivityFeed.tsx` + `.css` + test): fixed the same reload loop, "Load more", search losing focus, timezone-shifted date filters (now All time/24 hours/7 days), shrinking filter options, stale project scope, no live `activity_created` updates, wrong labels, raw task IDs; failures always show a failure icon; grouped by day.
+- **Restyled onto tokens, no inline styles or raw colours**: `TaskTimeline` (`TaskTimeline.css`), `TaskReportModal` + `ProjectReportModal` (`ReportModal.css`, observed vs agent-claimed sections; fixed "Files changed" never showing), `SkillManager` + `InstructionManager` (`src/features/features.css`), all settings dialogs (`src/settings/settings.css`), terminal workspace (xterm colours read from CSS tokens, follow the theme).
+- **`App.css`**: 2,229 → ~1,100 lines; dead rules for removed UI deleted, rules duplicating base primitives deleted, every remaining raw colour tokenized.
+- **Small fixes**: Esc closes every settings dialog and Appearance (one handler in App.tsx); "Check availability" success no longer shows in red; Disable is no longer a danger button; text "×" close buttons replaced by the x icon.
+
+**Verification**: `npx tsc --noEmit` clean, `npm test` 81/81 (11 files), `npm run build` clean; every dialog and both panels checked in the browser preview in Dark Red and Light.
+
+### 2026-12-23 — Installed-app test with computer use
+
+**Task**: Drive the installed Archify (`%LOCALAPPDATA%\Archify`) by hand: open it, add a project, toggle panels, check animations.
+
+**Checked and working**: launch, adding `C:\Claude projects\Archify` through the native folder picker, hiding and showing the agent panel and terminal (both animate, no black area left behind), sidebar collapse, Task History modal, command palette fade-in, Appearance dialog, Dark Red ↔ Light theme switch.
+
+**Fixed**:
+- `src/shell.css`: the `.palette-search` rules were written for an input but sit on the wrapper div, so the real input kept default sizing and cut off its placeholder. The wrapper is now a flex row and the input fills it.
+- `src/components/graph/ProjectMap.tsx`: a new project has only agent/settings nodes, which sit in the fourth column off-screen, so the map looked blank. It now shows "Nothing to map yet" until there is a conversation or a task.
+- `src/App.tsx` + `src/shell.css`: dashboard project cards showed only the initial and the path, never the project name. The name is now on the card. `ModelTokenFeatures.test.tsx` waits with `findAllByText("Alpha")` because the name now appears twice.
+
+**Verification**: `npx tsc --noEmit` clean, `npm test` 73/73, palette checked in the browser preview, installer rebuilt.
 
 ### 2026-12-22 — Windows installer and cleanup
 

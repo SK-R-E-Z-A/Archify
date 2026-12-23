@@ -1,5 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Icon, type IconName } from "./Icon";
+import { TaskStateChip } from "./task/TaskStatus";
+import "./TaskTimeline.css";
 
 export type TaskState =
   | "idle"
@@ -140,19 +143,7 @@ type ProjectRecord = {
   archived?: boolean;
 };
 
-const TASK_STATE_LABELS: Record<TaskState, string> = {
-  idle: "Idle",
-  queued: "Queued",
-  planning: "Planning",
-  awaiting_approval: "Awaiting approval",
-  executing: "Executing",
-  verifying: "Verifying",
-  reviewing: "Reviewing",
-  retrying: "Retrying",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Cancelled",
-};
+type Tone = "" | "accent" | "success" | "warning" | "danger";
 
 const COMPONENT_STATE_LABELS: Record<ComponentState, string> = {
   pending: "Pending",
@@ -165,11 +156,29 @@ const COMPONENT_STATE_LABELS: Record<ComponentState, string> = {
   skipped: "Skipped",
 };
 
+const COMPONENT_STATE_TONES: Record<ComponentState, Tone> = {
+  pending: "",
+  ready: "",
+  running: "accent",
+  verifying: "accent",
+  completed: "success",
+  failed: "danger",
+  retrying: "warning",
+  skipped: "",
+};
+
 const VERIFICATION_STATUS_LABELS: Record<VerificationStatus, string> = {
   passed: "Passed",
   failed: "Failed",
   skipped: "Skipped",
   unavailable: "Unavailable",
+};
+
+const VERIFICATION_STATUS_TONES: Record<VerificationStatus, Tone> = {
+  passed: "success",
+  failed: "danger",
+  skipped: "",
+  unavailable: "",
 };
 
 const REVIEW_VERDICT_LABELS: Record<ReviewerVerdict, string> = {
@@ -178,18 +187,10 @@ const REVIEW_VERDICT_LABELS: Record<ReviewerVerdict, string> = {
   blocked: "Blocked",
 };
 
-const STATE_COLORS: Record<TaskState, string> = {
-  completed: "#73c69c",
-  failed: "#ff8a8a",
-  cancelled: "#f5c842",
-  awaiting_approval: "#f5c842",
-  planning: "var(--accent-text)",
-  executing: "var(--accent-text)",
-  verifying: "var(--accent-text)",
-  reviewing: "var(--accent-text)",
-  retrying: "#f5c842",
-  queued: "#9aa0ad",
-  idle: "#9aa0ad",
+const REVIEW_VERDICT_TONES: Record<ReviewerVerdict, Tone> = {
+  complete: "success",
+  needs_changes: "warning",
+  blocked: "danger",
 };
 
 function formatTimestamp(value: string): string {
@@ -246,6 +247,60 @@ function verificationBlocksCompletion(iteration: IterationRecord): boolean {
   );
 }
 
+const FILE_GROUPS = [
+  { key: "created", label: "Created", tone: "success" },
+  { key: "modified", label: "Modified", tone: "warning" },
+  { key: "deleted", label: "Deleted", tone: "danger" },
+] as const;
+
+function EmptyTab({ icon, title, text }: { icon: IconName; title: string; text: string }) {
+  return (
+    <div className="empty-state">
+      <span className="empty-state-icon">
+        <Icon name={icon} />
+      </span>
+      <h3>{title}</h3>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+function Disclosure({ label, tone = "", children }: { label: string; tone?: Tone; children: ReactNode }) {
+  return (
+    <details>
+      <summary className={`tl-disclosure ${tone}`}>
+        <Icon name="chevron-right" size={12} />
+        {label}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+function TimelineDialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  return (
+    <div className="config-modal-backdrop" onClick={onClose}>
+      <div
+        className="config-modal tl-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="task-timeline-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button type="button" className="icon-button small" onClick={onClose} title="Close" aria-label="Close task timeline">
+      <Icon name="x" />
+    </button>
+  );
+}
+
 export function TaskTimeline({
   isOpen,
   onClose,
@@ -289,177 +344,153 @@ export function TaskTimeline({
 
   if (loading && !task) {
     return (
-      <div className="config-modal-backdrop" onClick={onClose}>
-        <div className="config-modal" style={{ width: "min(1100px, 96vw)", maxHeight: "90vh" }} onClick={(e) => e.stopPropagation()}>
-          <div className="config-modal-header">
-            <h2>Task Timeline</h2>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
-          </div>
-          <div className="config-modal-body" style={{ padding: 24, textAlign: "center", color: "#9aa0ad" }}>
+      <TimelineDialog onClose={onClose}>
+        <div className="config-modal-header">
+          <h2 id="task-timeline-title">Task Timeline</h2>
+          <CloseButton onClose={onClose} />
+        </div>
+        <div className="config-modal-body">
+          <div className="tl-loading" role="status">
+            <span className="spinner" aria-hidden="true" />
             Loading task timeline…
           </div>
         </div>
-      </div>
+      </TimelineDialog>
     );
   }
 
   if (error && !task) {
     return (
-      <div className="config-modal-backdrop" onClick={onClose}>
-        <div className="config-modal" style={{ width: "min(1100px, 96vw)", maxHeight: "90vh" }} onClick={(e) => e.stopPropagation()}>
-          <div className="config-modal-header">
-            <h2>Task Timeline</h2>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
+      <TimelineDialog onClose={onClose}>
+        <div className="config-modal-header">
+          <h2 id="task-timeline-title">Task Timeline</h2>
+          <CloseButton onClose={onClose} />
+        </div>
+        <div className="config-modal-body">
+          <div className="inline-error tl-error" role="alert">
+            <Icon name="alert-circle" />
+            <span>{error}</span>
           </div>
-          <div className="config-modal-body" style={{ padding: 24 }}>
-            <div className="inline-error">{error}</div>
-            <button className="primary-button" onClick={loadTask} style={{ marginTop: 12 }}>Retry</button>
+          <div>
+            <button type="button" className="primary-button" onClick={loadTask}>Retry</button>
           </div>
         </div>
-      </div>
+      </TimelineDialog>
     );
   }
 
   if (!task) return null;
 
-  const taskStateColor = STATE_COLORS[task.state] || "var(--accent-text)";
   const taskLevelChanges = task.task_level_changes ?? collectTaskChangedFiles(task);
 
   return (
-    <div className="config-modal-backdrop" onClick={onClose}>
-      <div
-        className="config-modal task-timeline-modal"
-        onClick={(e) => e.stopPropagation()}
-        style={{ width: "min(1100px, 96vw)", maxHeight: "90vh", display: "flex", flexDirection: "column" }}
-      >
-        <div className="config-modal-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 8 }}>
-          <div>
-            <h2 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-              Task Timeline
-              <span
-                className="task-state"
-                style={{
-                  background: `${taskStateColor}22`,
-                  color: taskStateColor,
-                  padding: "2px 8px",
-                  borderRadius: 12,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  textTransform: "capitalize",
-                }}
-              >
-                {TASK_STATE_LABELS[task.state]}
-              </span>
-            </h2>
-            <div style={{ fontSize: 12, color: "#9aa0ad", marginTop: 4 }}>
-              Task {shortId(task.id)} · {projectNameById(task.project_id)} · {projectName(task.project_root)}
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="secondary-button" onClick={loadTask} disabled={loading}>
-              {loading ? "Refreshing..." : "Refresh"}
-            </button>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
+    <TimelineDialog onClose={onClose}>
+      <div className="config-modal-header tl-header">
+        <div>
+          <h2 id="task-timeline-title" className="tl-title">
+            Task Timeline
+            <TaskStateChip task={task} />
+          </h2>
+          <div className="tl-subtitle">
+            Task <span className="mono">{shortId(task.id)}</span> · {projectNameById(task.project_id)} · {projectName(task.project_root)}
           </div>
         </div>
-
-        <div className="config-modal-body" style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
-          {error && <div className="inline-error" role="alert" style={{ marginBottom: 12, padding: 12 }}>{error}</div>}
-
-          {/* Tab Navigation */}
-          <div className="timeline-tabs" style={{ display: "flex", gap: 4, borderBottom: "1px solid #2f3542", marginBottom: 12, paddingBottom: 4 }}>
-            {[
-              { id: "timeline", label: "Timeline", count: task.iterations.length },
-              { id: "details", label: "Details" },
-              { id: "verification", label: "Verification", count: task.iterations.flatMap((i) => i.verification_results).length },
-              { id: "review", label: "Review", count: task.iterations.filter((i) => i.reviewer_response).length },
-              { id: "files", label: "Files Changed", count: changedFilesCount(taskLevelChanges) },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className={`timeline-tab ${activeTab === tab.id ? "active" : ""}`}
-                onClick={() => setActiveTab(tab.id as typeof activeTab)}
-                style={{
-                  padding: "8px 16px",
-                  background: activeTab === tab.id ? "#21252d" : "transparent",
-                  border: "none",
-                  borderBottom: `2px solid ${activeTab === tab.id ? "var(--accent-text)" : "transparent"}`,
-                  color: activeTab === tab.id ? "var(--accent-text)" : "#9aa0ad",
-                  fontSize: 13,
-                  fontWeight: 500,
-                  cursor: "pointer",
-                  borderRadius: "4px 4px 0 0",
-                }}
-              >
-                {tab.label}
-                {tab.count !== undefined && tab.count > 0 && (
-                  <span style={{ marginLeft: 6, padding: "1px 6px", borderRadius: 10, background: "#2f3542", color: "#b4b8c6", fontSize: 11, fontWeight: 400 }}>
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-
-          {/* Tab Content */}
-          <div style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
-            {activeTab === "timeline" && <TimelineTab task={task} />}
-            {activeTab === "details" && <DetailsTab task={task} />}
-            {activeTab === "verification" && <VerificationTab task={task} />}
-            {activeTab === "review" && <ReviewTab task={task} />}
-            {activeTab === "files" && <FilesTab task={task} taskLevelChanges={taskLevelChanges} />}
-          </div>
+        <div className="tl-header-actions">
+          <button type="button" className="secondary-button small" onClick={loadTask} disabled={loading} aria-busy={loading}>
+            {loading ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" />}
+            {loading ? "Refreshing..." : "Refresh"}
+          </button>
+          <CloseButton onClose={onClose} />
         </div>
       </div>
-    </div>
+
+      <div className="config-modal-body tl-body">
+        {error && (
+          <div className="inline-error tl-error" role="alert">
+            <Icon name="alert-circle" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="tabs" role="tablist" aria-label="Task timeline sections">
+          {[
+            { id: "timeline", label: "Timeline", count: task.iterations.length },
+            { id: "details", label: "Details" },
+            { id: "verification", label: "Verification", count: task.iterations.flatMap((i) => i.verification_results).length },
+            { id: "review", label: "Review", count: task.iterations.filter((i) => i.reviewer_response).length },
+            { id: "files", label: "Files Changed", count: changedFilesCount(taskLevelChanges) },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              className="tab"
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
+            >
+              {tab.label}
+              {tab.count !== undefined && tab.count > 0 && <span className="tab-count">{tab.count}</span>}
+            </button>
+          ))}
+        </div>
+
+        <div className="tl-panel" role="tabpanel">
+          {activeTab === "timeline" && <TimelineTab task={task} />}
+          {activeTab === "details" && <DetailsTab task={task} />}
+          {activeTab === "verification" && <VerificationTab task={task} />}
+          {activeTab === "review" && <ReviewTab task={task} />}
+          {activeTab === "files" && <FilesTab taskLevelChanges={taskLevelChanges} />}
+        </div>
+      </div>
+    </TimelineDialog>
   );
 }
 
 function TimelineTab({ task }: { task: TaskRecord }) {
   if (task.iterations.length === 0) {
-    return (
-      <div style={{ padding: 24, textAlign: "center", color: "#9aa0ad" }}>
-        <strong>No execution attempts recorded</strong>
-        <p style={{ marginTop: 8 }}>This task has not started executing yet.</p>
-      </div>
-    );
+    return <EmptyTab icon="history" title="No execution attempts recorded" text="This task has not started executing yet." />;
   }
 
   return (
-    <div className="timeline-view" style={{ display: "flex", flexDirection: "column", gap: 16, padding: 4 }}>
-      {/* Task Overview */}
-      <div className="timeline-overview" style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16 }}>
-        <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Task Overview</h3>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
-          <div><strong>Created</strong> <span style={{ color: "#b4b8c6" }}>{formatTimestamp(task.created_at)}</span></div>
-          <div><strong>Updated</strong> <span style={{ color: "#b4b8c6" }}>{formatTimestamp(task.updated_at)}</span></div>
-          <div><strong>Iterations</strong> <span style={{ color: "#b4b8c6" }}>{task.iteration} / {task.max_iterations}</span></div>
-          <div><strong>Total Attempts</strong> <span style={{ color: "#b4b8c6" }}>{task.iterations.length}</span></div>
-          {task.agent_name && <div><strong>Agent</strong> <span style={{ color: "#b4b8c6" }}>{task.agent_name}</span></div>}
-          {task.task_model_id && <div><strong>Model</strong> <span style={{ color: "#b4b8c6" }}>{task.task_model_id}</span></div>}
-          {task.recovery_attempts > 0 && <div><strong>Recovery Attempts</strong> <span style={{ color: "#f5c842" }}>{task.recovery_attempts}</span></div>}
-          {task.source_session_id && <div><strong>Source Session</strong> <span style={{ color: "#b4b8c6" }}>{shortId(task.source_session_id)}</span></div>}
+    <div className="tl-stack">
+      <section className="card tl-section">
+        <h3 className="tl-h3">Task Overview</h3>
+        <div className="tl-facts">
+          <div><strong>Created</strong> <span>{formatTimestamp(task.created_at)}</span></div>
+          <div><strong>Updated</strong> <span>{formatTimestamp(task.updated_at)}</span></div>
+          <div><strong>Iterations</strong> <span>{task.iteration} / {task.max_iterations}</span></div>
+          <div><strong>Total Attempts</strong> <span>{task.iterations.length}</span></div>
+          {task.agent_name && <div><strong>Agent</strong> <span>{task.agent_name}</span></div>}
+          {task.task_model_id && <div><strong>Model</strong> <span className="mono">{task.task_model_id}</span></div>}
+          {task.recovery_attempts > 0 && <div><strong>Recovery Attempts</strong> <span className="tl-warning">{task.recovery_attempts}</span></div>}
+          {task.source_session_id && <div><strong>Source Session</strong> <span className="mono">{shortId(task.source_session_id)}</span></div>}
         </div>
-      </div>
+      </section>
 
-      {/* Execution Timeline */}
-      <div className="timeline-items">
-        <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Execution Timeline</h3>
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {[...task.iterations].reverse().map((iteration, index) => (
-            <TimelineIterationCard
-              key={`${iteration.iteration}-${iteration.started_at}`}
-              iteration={iteration}
-              sequence={task.iterations.length - index}
-              isLatest={index === 0}
-              totalIterations={task.iterations.length}
-            />
-          ))}
-        </div>
-      </div>
+      <section className="tl-stack">
+        <h3 className="tl-h3">Execution Timeline</h3>
+        {[...task.iterations].reverse().map((iteration, index) => (
+          <TimelineIterationCard
+            key={`${iteration.iteration}-${iteration.started_at}`}
+            iteration={iteration}
+            sequence={task.iterations.length - index}
+            isLatest={index === 0}
+            totalIterations={task.iterations.length}
+          />
+        ))}
+      </section>
     </div>
   );
+}
+
+function iterationStatus(verdict: ReviewerVerdict | null, executor: ExecutorResult | null): { label: string; tone: Tone } {
+  if (verdict === "complete") return { label: "Completed", tone: "success" };
+  if (verdict === "needs_changes") return { label: "Needs Changes", tone: "warning" };
+  if (verdict === "blocked") return { label: "Blocked", tone: "danger" };
+  if (executor?.timed_out) return { label: "Timed Out", tone: "danger" };
+  if (executor?.exit_code !== null && executor?.exit_code !== 0) return { label: "Failed", tone: "danger" };
+  if (executor) return { label: "Executed", tone: "accent" };
+  return { label: "Pending", tone: "" };
 }
 
 function TimelineIterationCard({
@@ -478,181 +509,144 @@ function TimelineIterationCard({
   const executor = iteration.executor_result;
   const filesChanged = changedFilesCount(iteration.changed_files);
   const verificationFailed = verificationBlocksCompletion(iteration);
-
-  const getIterationStatus = () => {
-    if (verdict === "complete") return { label: "Completed", color: "#73c69c" };
-    if (verdict === "needs_changes") return { label: "Needs Changes", color: "#f5c842" };
-    if (verdict === "blocked") return { label: "Blocked", color: "#ff8a8a" };
-    if (executor?.timed_out) return { label: "Timed Out", color: "#ff8a8a" };
-    if (executor?.exit_code !== null && executor?.exit_code !== 0) return { label: "Failed", color: "#ff8a8a" };
-    if (executor) return { label: "Executed", color: "var(--accent-text)" };
-    return { label: "Pending", color: "#9aa0ad" };
-  };
-
-  const status = getIterationStatus();
+  const status = iterationStatus(verdict, executor);
 
   return (
-    <details className="timeline-iteration" open={isLatest} style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, overflow: "hidden" }}>
-      <summary style={{ display: "flex", alignItems: "center", gap: 12, padding: 12, cursor: "pointer", background: isLatest ? "#21252d" : "transparent" }}>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: 60 }}>
-          <span style={{ fontWeight: 700, fontSize: 16, color: "#e3e5ec" }}>{sequence}</span>
-          <span style={{ fontSize: 10, color: "#9aa0ad" }}>of {totalIterations}</span>
+    <details className={`card tl-row tl-iteration${isLatest ? " latest" : ""}`} open={isLatest}>
+      <summary className="tl-row-summary">
+        <div className="tl-seq">
+          <span className="tl-seq-num">{sequence}</span>
+          <span className="tl-meta">of {totalIterations}</span>
         </div>
-        <div style={{ flex: 1, borderLeft: "1px solid #2f3542", paddingLeft: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span className="iteration-attempt" style={{ fontWeight: 600, color: "#e3e5ec" }}>Attempt {iteration.iteration}</span>
-            <span className="iteration-verdict" style={{ fontSize: 11, padding: "2px 8px", borderRadius: 12, background: `${status.color}22`, color: status.color, fontWeight: 500 }}>{status.label}</span>
-            <span className="iteration-files" style={{ fontSize: 11, color: "#9aa0ad" }}>{filesChanged} files changed</span>
+        <div className="tl-iter-main">
+          <div className="tl-iter-line">
+            <span className="tl-row-title">Attempt {iteration.iteration}</span>
+            <span className={`chip ${status.tone}`}>{status.label}</span>
+            <span className="tl-meta">{filesChanged} files changed</span>
             {executor && (
-              <span className="iteration-meta" style={{ fontSize: 11, color: "#9aa0ad" }}>
+              <span className="tl-meta">
                 {executor.timed_out ? "Timed out" : `Exit ${executor.exit_code ?? "n/a"}`} · {formatDuration(executor.duration_ms)}
               </span>
             )}
-            {verificationFailed && <span className="iteration-warning" style={{ fontSize: 11, color: "#ff8a8a" }}>Verification failed</span>}
+            {verificationFailed && (
+              <span className="chip danger">
+                <Icon name="x-circle" /> Verification failed
+              </span>
+            )}
           </div>
-          <div style={{ fontSize: 11, color: "#9aa0ad", marginTop: 4 }}>
+          <div className="tl-meta">
             Started: {formatTimestamp(iteration.started_at)}
             {iteration.completed_at && ` · Completed: ${formatTimestamp(iteration.completed_at)}`}
           </div>
         </div>
-        <div style={{ textAlign: "right", minWidth: 80 }}>
-          {isLatest && <span style={{ fontSize: 10, color: "var(--accent-text)", background: "#173322", padding: "2px 6px", borderRadius: 4 }}>Latest</span>}
-        </div>
+        {isLatest && <span className="chip accent">Latest</span>}
       </summary>
 
-      <div style={{ padding: "0 12 12", borderTop: "1px solid #2f3542" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
-          {/* Executor */}
-          <div className="timeline-section">
-            <h4 style={{ margin: "0 0 8px", fontSize: 12, color: "#9aa0ad", textTransform: "uppercase", letterSpacing: "0.5px" }}>Executor</h4>
+      <div className="tl-row-body">
+        <div className="tl-sections">
+          <div>
+            <h4 className="eyebrow tl-h4">Executor</h4>
             {executor ? (
               <>
-                <div style={{ display: "flex", gap: 16, fontSize: 12, color: "#b4b8c6", marginBottom: 8 }}>
+                <div className="tl-inline-facts">
                   <span>Exit: {executor.exit_code ?? "n/a"}</span>
                   <span>Duration: {formatDuration(executor.duration_ms)}</span>
-                  {executor.timed_out && <span style={{ color: "#ff8a8a" }}>Timed out</span>}
+                  {executor.timed_out && <span className="tl-danger">Timed out</span>}
                 </div>
                 {executor.stdout.trim() && (
-                  <details>
-                    <summary style={{ fontSize: 12, color: "var(--accent-text)", cursor: "pointer" }}>stdout</summary>
-                    <pre style={{ marginTop: 8, fontSize: 11, background: "var(--surface-3)", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 200 }}>{executor.stdout}</pre>
-                  </details>
+                  <Disclosure label="stdout" tone="accent">
+                    <pre className="tl-pre">{executor.stdout}</pre>
+                  </Disclosure>
                 )}
                 {executor.stderr.trim() && (
-                  <details>
-                    <summary style={{ fontSize: 12, color: "#ff8a8a", cursor: "pointer" }}>stderr</summary>
-                    <pre style={{ marginTop: 8, fontSize: 11, background: "#2d1111", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 200 }}>{executor.stderr}</pre>
-                  </details>
+                  <Disclosure label="stderr" tone="danger">
+                    <pre className="tl-pre danger">{executor.stderr}</pre>
+                  </Disclosure>
                 )}
-                {!executor.stdout.trim() && !executor.stderr.trim() && (
-                  <p style={{ color: "#9aa0ad", fontSize: 12 }}>No output captured</p>
-                )}
+                {!executor.stdout.trim() && !executor.stderr.trim() && <p className="muted-note">No output captured</p>}
               </>
             ) : (
-              <p style={{ color: "#9aa0ad", fontSize: 12 }}>No executor result</p>
+              <p className="muted-note">No executor result</p>
             )}
           </div>
 
-          {/* Changed Files */}
-          <div className="timeline-section">
-            <h4 style={{ margin: "0 0 8px", fontSize: 12, color: "#9aa0ad", textTransform: "uppercase", letterSpacing: "0.5px" }}>Changed Files ({filesChanged})</h4>
+          <div>
+            <h4 className="eyebrow tl-h4">Changed Files ({filesChanged})</h4>
             {filesChanged > 0 ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {iteration.changed_files.created.length > 0 && (
-                  <div>
-                    <div style={{ fontSize: 11, color: "#73c69c", marginBottom: 4 }}>Created ({iteration.changed_files.created.length})</div>
-                    <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, color: "#b4b8c6" }}>
-                      {iteration.changed_files.created.map((f) => <li key={f}>{f}</li>)}
-                    </ul>
-                  </div>
-                )}
-                {iteration.changed_files.modified.length > 0 && (
-                  <div>
-                    <div style={{ fontSize: 11, color: "#f5c842", marginBottom: 4 }}>Modified ({iteration.changed_files.modified.length})</div>
-                    <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, color: "#b4b8c6" }}>
-                      {iteration.changed_files.modified.map((f) => <li key={f}>{f}</li>)}
-                    </ul>
-                  </div>
-                )}
-                {iteration.changed_files.deleted.length > 0 && (
-                  <div>
-                    <div style={{ fontSize: 11, color: "#ff8a8a", marginBottom: 4 }}>Deleted ({iteration.changed_files.deleted.length})</div>
-                    <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, color: "#b4b8c6" }}>
-                      {iteration.changed_files.deleted.map((f) => <li key={f}>{f}</li>)}
-                    </ul>
-                  </div>
-                )}
+              <div className="tl-file-groups">
+                {FILE_GROUPS.map(({ key, label, tone }) => {
+                  const files = iteration.changed_files[key];
+                  return (
+                    files.length > 0 && (
+                      <div key={key}>
+                        <div className={`tl-label tl-${tone}`}>{label} ({files.length})</div>
+                        <ul className="tl-list tl-files">
+                          {files.map((f) => <li key={f}>{f}</li>)}
+                        </ul>
+                      </div>
+                    )
+                  );
+                })}
               </div>
             ) : (
-              <p style={{ color: "#9aa0ad", fontSize: 12 }}>No files changed</p>
+              <p className="muted-note">No files changed</p>
             )}
           </div>
 
-          {/* Verification */}
-          <div className="timeline-section">
-            <h4 style={{ margin: "0 0 8px", fontSize: 12, color: "#9aa0ad", textTransform: "uppercase", letterSpacing: "0.5px" }}>Verification ({iteration.verification_results.length})</h4>
+          <div>
+            <h4 className="eyebrow tl-h4">Verification ({iteration.verification_results.length})</h4>
             {iteration.verification_results.length > 0 ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="tl-file-groups">
                 {iteration.verification_results.map((v, idx) => (
-                  <div key={idx} style={{ background: "var(--surface-3)", border: "1px solid #2f3542", borderRadius: 4, padding: 8 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                      <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${v.status === "passed" ? "#73c69c" : v.status === "failed" ? "#ff8a8a" : "#9aa0ad"}22`, color: v.status === "passed" ? "#73c69c" : v.status === "failed" ? "#ff8a8a" : "#9aa0ad", fontWeight: 500, textTransform: "uppercase" }}>
-                        {VERIFICATION_STATUS_LABELS[v.status]}
-                      </span>
-                      <span style={{ fontSize: 11, color: "#b4b8c6", fontFamily: "monospace" }}>{v.command}</span>
-                      {v.exit_code !== null && <span style={{ fontSize: 11, color: "#9aa0ad" }}>exit {v.exit_code}</span>}
+                  <div key={idx} className="tl-check">
+                    <div className="tl-check-head">
+                      <span className={`chip ${VERIFICATION_STATUS_TONES[v.status]}`}>{VERIFICATION_STATUS_LABELS[v.status]}</span>
+                      <span className="mono tl-row-command">{v.command}</span>
+                      {v.exit_code !== null && <span className="tl-meta">exit {v.exit_code}</span>}
                     </div>
-                    {v.output.trim() && (
-                      <pre style={{ fontSize: 10, background: "var(--surface-3)", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 150 }}>{v.output}</pre>
-                    )}
+                    {v.output.trim() && <pre className="tl-pre">{v.output}</pre>}
                   </div>
                 ))}
               </div>
             ) : (
-              <p style={{ color: "#9aa0ad", fontSize: 12 }}>No verification configured</p>
+              <p className="muted-note">No verification configured</p>
             )}
           </div>
 
-          {/* Review */}
-          <div className="timeline-section">
-            <h4 style={{ margin: "0 0 8px", fontSize: 12, color: "#9aa0ad", textTransform: "uppercase", letterSpacing: "0.5px" }}>Review</h4>
+          <div>
+            <h4 className="eyebrow tl-h4">Review</h4>
             {review ? (
-              <>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                  <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 12, background: `${review.verdict === "complete" ? "#73c69c" : review.verdict === "needs_changes" ? "#f5c842" : "#ff8a8a"}22`, color: review.verdict === "complete" ? "#73c69c" : review.verdict === "needs_changes" ? "#f5c842" : "#ff8a8a", fontWeight: 500, textTransform: "capitalize" }}>
-                    {REVIEW_VERDICT_LABELS[review.verdict]}
-                  </span>
+              <div className="tl-file-groups">
+                <div className="tl-iter-line">
+                  <span className={`chip ${REVIEW_VERDICT_TONES[review.verdict]}`}>{REVIEW_VERDICT_LABELS[review.verdict]}</span>
                   {verificationFailed && verdict === "needs_changes" && review.verdict === "complete" && (
-                    <span style={{ fontSize: 10, color: "#ff8a8a" }}>Verification failed → treated as Needs Changes</span>
+                    <span className="tl-meta tl-danger">Verification failed → treated as Needs Changes</span>
                   )}
                 </div>
-                <p style={{ color: "#b4b8c6", fontSize: 12, margin: "0 0 8px" }}>{review.findings}</p>
+                <p className="tl-text">{review.findings}</p>
                 {review.unresolved_issues.length > 0 && (
                   <div>
-                    <div style={{ fontSize: 11, color: "#ff8a8a", marginBottom: 4 }}>Unresolved Issues</div>
-                    <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, color: "#b4b8c6" }}>
+                    <div className="tl-label tl-danger">Unresolved Issues</div>
+                    <ul className="tl-list">
                       {review.unresolved_issues.map((issue, i) => <li key={i}>{issue}</li>)}
                     </ul>
                   </div>
                 )}
                 {review.suggested_fix && (
-                  <details style={{ marginTop: 8 }}>
-                    <summary style={{ fontSize: 11, color: "var(--accent-text)", cursor: "pointer" }}>Suggested Fix</summary>
-                    <p style={{ marginTop: 8, fontSize: 12, color: "#b4b8c6" }}>{review.suggested_fix}</p>
-                  </details>
+                  <Disclosure label="Suggested Fix" tone="accent">
+                    <p className="tl-text tl-pre-wrap">{review.suggested_fix}</p>
+                  </Disclosure>
                 )}
-              </>
+              </div>
             ) : (
-              <p style={{ color: "#9aa0ad", fontSize: 12 }}>No review yet</p>
+              <p className="muted-note">No review yet</p>
             )}
           </div>
         </div>
 
-        {/* Coding Prompt */}
-        <details style={{ marginTop: 16 }}>
-          <summary style={{ fontSize: 11, color: "#9aa0ad", cursor: "pointer" }}>Coding Prompt Sent to Executor</summary>
-          <pre style={{ marginTop: 8, fontSize: 11, background: "var(--surface-3)", padding: 12, borderRadius: 4, overflow: "auto", maxHeight: 300, whiteSpace: "pre-wrap" }}>{iteration.coding_prompt}</pre>
-        </details>
+        <Disclosure label="Coding Prompt Sent to Executor">
+          <pre className="tl-pre tall wrap">{iteration.coding_prompt}</pre>
+        </Disclosure>
       </div>
     </details>
   );
@@ -660,90 +654,89 @@ function TimelineIterationCard({
 
 function DetailsTab({ task }: { task: TaskRecord }) {
   return (
-    <div style={{ padding: 4, display: "flex", flexDirection: "column", gap: 16 }}>
-      <div className="detail-section" style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16 }}>
-        <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Task Request</h3>
-        <p style={{ color: "#b4b8c6", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{task.user_task}</p>
-      </div>
+    <div className="tl-stack">
+      <section className="card tl-section">
+        <h3 className="tl-h3">Task Request</h3>
+        <p className="tl-text tl-pre-wrap">{task.user_task}</p>
+      </section>
 
       {task.plan && (
-        <div className="detail-section" style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16 }}>
-          <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Plan</h3>
-          <p style={{ color: "#b4b8c6", marginBottom: 12 }}>{task.plan.summary}</p>
+        <section className="card tl-section">
+          <h3 className="tl-h3">Plan</h3>
+          <p className="tl-text">{task.plan.summary}</p>
           {task.plan.steps.length > 0 && (
             <>
-              <h4 style={{ margin: "0 0 8px", fontSize: 12, color: "#9aa0ad" }}>Steps</h4>
-              <ol style={{ margin: 0, paddingLeft: 20, color: "#b4b8c6" }}>
-                {task.plan.steps.map((step, i) => <li key={i} style={{ marginBottom: 4 }}>{step}</li>)}
+              <h4 className="eyebrow tl-h4 tl-gap">Steps</h4>
+              <ol className="tl-list">
+                {task.plan.steps.map((step, i) => <li key={i}>{step}</li>)}
               </ol>
             </>
           )}
           {task.plan.acceptance_criteria.length > 0 && (
             <>
-              <h4 style={{ margin: "12px 0 8px", fontSize: 12, color: "#9aa0ad" }}>Acceptance Criteria</h4>
-              <ul style={{ margin: 0, paddingLeft: 20, color: "#b4b8c6" }}>
-                {task.plan.acceptance_criteria.map((c, i) => <li key={i} style={{ marginBottom: 4 }}>{c}</li>)}
+              <h4 className="eyebrow tl-h4 tl-gap">Acceptance Criteria</h4>
+              <ul className="tl-list">
+                {task.plan.acceptance_criteria.map((c, i) => <li key={i}>{c}</li>)}
               </ul>
             </>
           )}
-        </div>
+        </section>
       )}
 
       {task.task_graph && (
-        <div className="detail-section" style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16 }}>
-          <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Execution Graph</h3>
-          <ol style={{ margin: 0, paddingLeft: 20 }}>
+        <section className="card tl-section">
+          <h3 className="tl-h3">Execution Graph</h3>
+          <ol className="tl-list">
             {task.task_graph.components.map((component) => (
-              <li key={component.id} style={{ marginBottom: 8, color: "#b4b8c6" }}>
-                <strong>{component.id}:</strong> {component.description}
-                <span style={{ marginLeft: 8, fontSize: 11, padding: "2px 6px", borderRadius: 4, background: "#2f3542", color: "#9aa0ad" }}>
-                  {COMPONENT_STATE_LABELS[component.state]}
-                </span>
-                {component.error && <div style={{ marginTop: 4, color: "#ff8a8a", fontSize: 12 }}>{component.error}</div>}
+              <li key={component.id}>
+                <strong className="mono">{component.id}:</strong> {component.description}{" "}
+                <span className={`chip ${COMPONENT_STATE_TONES[component.state]}`}>{COMPONENT_STATE_LABELS[component.state]}</span>
+                {component.error && <div className="tl-text tl-danger">{component.error}</div>}
               </li>
             ))}
           </ol>
-        </div>
+        </section>
       )}
 
-      <div className="detail-section" style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 16 }}>
-        <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Metadata</h3>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 8, fontSize: 12 }}>
-          <div><strong>Task ID</strong> <span style={{ color: "#b4b8c6" }}>{task.id}</span></div>
-          <div><strong>Project</strong> <span style={{ color: "#b4b8c6" }}>{projectName(task.project_root)}</span></div>
-          <div><strong>Project ID</strong> <span style={{ color: "#b4b8c6" }}>{task.project_id ?? "none"}</span></div>
-          <div><strong>Provider Profile</strong> <span style={{ color: "#b4b8c6" }}>{task.provider_profile_id ?? "none"}</span></div>
-          <div><strong>Agent</strong> <span style={{ color: "#b4b8c6" }}>{task.agent_name ?? "none"}</span></div>
-          <div><strong>Model</strong> <span style={{ color: "#b4b8c6" }}>{task.task_model_id ?? "default"}</span></div>
-          <div><strong>Priority</strong> <span style={{ color: "#b4b8c6" }}>{task.priority}</span></div>
-          <div><strong>Max Iterations</strong> <span style={{ color: "#b4b8c6" }}>{task.max_iterations}</span></div>
-          <div><strong>Recovery Attempts</strong> <span style={{ color: "#b4b8c6" }}>{task.recovery_attempts}</span></div>
-          <div><strong>Created</strong> <span style={{ color: "#b4b8c6" }}>{formatTimestamp(task.created_at)}</span></div>
-          <div><strong>Updated</strong> <span style={{ color: "#b4b8c6" }}>{formatTimestamp(task.updated_at)}</span></div>
-          {task.queued_at && <div><strong>Queued</strong> <span style={{ color: "#b4b8c6" }}>{formatTimestamp(task.queued_at)}</span></div>}
-          {task.source_session_id && <div><strong>Source Session</strong> <span style={{ color: "#b4b8c6" }}>{shortId(task.source_session_id)}</span></div>}
+      <section className="card tl-section">
+        <h3 className="tl-h3">Metadata</h3>
+        <div className="tl-facts">
+          <div><strong>Task ID</strong> <span className="mono">{task.id}</span></div>
+          <div><strong>Project</strong> <span>{projectName(task.project_root)}</span></div>
+          <div><strong>Project ID</strong> <span className="mono">{task.project_id ?? "none"}</span></div>
+          <div><strong>Provider Profile</strong> <span>{task.provider_profile_id ?? "none"}</span></div>
+          <div><strong>Agent</strong> <span>{task.agent_name ?? "none"}</span></div>
+          <div><strong>Model</strong> <span className="mono">{task.task_model_id ?? "default"}</span></div>
+          <div><strong>Priority</strong> <span>{task.priority}</span></div>
+          <div><strong>Max Iterations</strong> <span>{task.max_iterations}</span></div>
+          <div><strong>Recovery Attempts</strong> <span>{task.recovery_attempts}</span></div>
+          <div><strong>Created</strong> <span>{formatTimestamp(task.created_at)}</span></div>
+          <div><strong>Updated</strong> <span>{formatTimestamp(task.updated_at)}</span></div>
+          {task.queued_at && <div><strong>Queued</strong> <span>{formatTimestamp(task.queued_at)}</span></div>}
+          {task.source_session_id && <div><strong>Source Session</strong> <span className="mono">{shortId(task.source_session_id)}</span></div>}
           {task.planning_context && (
-            <details style={{ gridColumn: "1 / -1", marginTop: 8 }}>
-              <summary style={{ fontSize: 11, color: "#9aa0ad", cursor: "pointer" }}>Planning Context</summary>
-              <pre style={{ marginTop: 8, fontSize: 11, background: "var(--surface-3)", padding: 8, borderRadius: 4, overflow: "auto", maxHeight: 200 }}>{task.planning_context}</pre>
-            </details>
+            <div className="tl-span-all">
+              <Disclosure label="Planning Context">
+                <pre className="tl-pre wrap">{task.planning_context}</pre>
+              </Disclosure>
+            </div>
           )}
-          {task.selected_skill_ids?.length && (
-            <div style={{ gridColumn: "1 / -1", marginTop: 8 }}>
+          {!!task.selected_skill_ids?.length && (
+            <div className="tl-span-all">
               <strong>Selected Skills</strong>
-              <ul style={{ margin: "4px 0 0 20", color: "#b4b8c6" }}>
+              <ul className="tl-list">
                 {task.selected_skill_ids.map((s) => <li key={s}>{s}</li>)}
               </ul>
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       {task.error && (
-        <div className="detail-section" style={{ background: "#2d1111", border: "1px solid #ff8a8a44", borderRadius: 8, padding: 16 }}>
-          <h3 style={{ margin: "0 0 8px", fontSize: 14, color: "#ff8a8a" }}>Error</h3>
-          <p style={{ color: "#ff8a8a", margin: 0 }}>{task.error}</p>
-        </div>
+        <section className="card tl-section danger" role="alert">
+          <h3 className="tl-h3">Error</h3>
+          <p className="tl-text tl-danger">{task.error}</p>
+        </section>
       )}
     </div>
   );
@@ -756,50 +749,48 @@ function VerificationTab({ task }: { task: TaskRecord }) {
 
   if (allVerifications.length === 0) {
     return (
-      <div style={{ padding: 24, textAlign: "center", color: "#9aa0ad" }}>
-        <strong>No verification runs recorded</strong>
-        <p style={{ marginTop: 8 }}>Verification commands have not been executed for this task.</p>
-      </div>
+      <EmptyTab
+        icon="check-circle"
+        title="No verification runs recorded"
+        text="Verification commands have not been executed for this task."
+      />
     );
   }
 
   return (
-    <div style={{ padding: 4 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
-        <h3 style={{ margin: 0, fontSize: 14, color: "#e3e5ec" }}>Verification Results ({allVerifications.length})</h3>
-        <div style={{ display: "flex", gap: 8 }}>
-          {["passed", "failed", "skipped", "unavailable"].map((status) => {
+    <div className="tl-stack">
+      <div className="tl-panel-head">
+        <h3 className="tl-h3">Verification Results ({allVerifications.length})</h3>
+        <div className="tl-chips">
+          {(["passed", "failed", "skipped", "unavailable"] as const).map((status) => {
             const count = allVerifications.filter((v) => v.status === status).length;
-            const color = status === "passed" ? "#73c69c" : status === "failed" ? "#ff8a8a" : "#9aa0ad";
-            return count > 0 && (
-              <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 12, background: `${color}22`, color, fontWeight: 500 }}>
-                {status}: {count}
-              </span>
+            return (
+              count > 0 && (
+                <span key={status} className={`chip ${VERIFICATION_STATUS_TONES[status]}`}>
+                  {status}: {count}
+                </span>
+              )
             );
           })}
         </div>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {allVerifications.map((v, idx) => (
-          <details key={`${v.iteration}-${v.attempt}-${idx}`} style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, overflow: "hidden" }}>
-            <summary style={{ display: "flex", alignItems: "center", gap: 8, padding: 12, cursor: "pointer" }}>
-              <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: `${v.status === "passed" ? "#73c69c" : v.status === "failed" ? "#ff8a8a" : "#9aa0ad"}22`, color: v.status === "passed" ? "#73c69c" : v.status === "failed" ? "#ff8a8a" : "#9aa0ad", fontWeight: 500, textTransform: "uppercase" }}>
-                {VERIFICATION_STATUS_LABELS[v.status]}
-              </span>
-              <span style={{ fontSize: 12, color: "#b4b8c6", fontFamily: "monospace", flex: 1 }}>{v.command}</span>
-              <span style={{ fontSize: 11, color: "#9aa0ad" }}>Iteration {v.iteration} (attempt {v.attempt})</span>
-              {v.exit_code !== null && <span style={{ fontSize: 11, color: "#9aa0ad" }}>exit {v.exit_code}</span>}
-            </summary>
-            <div style={{ padding: "0 12 12" }}>
-              {v.output.trim() ? (
-                <pre style={{ fontSize: 11, background: "var(--surface-3)", padding: 12, borderRadius: 4, overflow: "auto", maxHeight: 300 }}>{v.output}</pre>
-              ) : (
-                <p style={{ color: "#9aa0ad", padding: 12, margin: 0 }}>No output captured</p>
-              )}
-            </div>
-          </details>
-        ))}
-      </div>
+      {allVerifications.map((v, idx) => (
+        <details key={`${v.iteration}-${v.attempt}-${idx}`} className="card tl-row">
+          <summary className="tl-row-summary">
+            <span className={`chip ${VERIFICATION_STATUS_TONES[v.status]}`}>{VERIFICATION_STATUS_LABELS[v.status]}</span>
+            <span className="mono tl-row-command">{v.command}</span>
+            <span className="tl-meta">Iteration {v.iteration} (attempt {v.attempt})</span>
+            {v.exit_code !== null && <span className="tl-meta">exit {v.exit_code}</span>}
+          </summary>
+          <div className="tl-row-body">
+            {v.output.trim() ? (
+              <pre className="tl-pre tall">{v.output}</pre>
+            ) : (
+              <p className="muted-note">No output captured</p>
+            )}
+          </div>
+        </details>
+      ))}
     </div>
   );
 }
@@ -811,50 +802,44 @@ function ReviewTab({ task }: { task: TaskRecord }) {
 
   if (reviews.length === 0) {
     return (
-      <div style={{ padding: 24, textAlign: "center", color: "#9aa0ad" }}>
-        <strong>No review evaluations recorded</strong>
-        <p style={{ marginTop: 8 }}>The reviewer has not evaluated any attempts yet.</p>
-      </div>
+      <EmptyTab icon="eye" title="No review evaluations recorded" text="The reviewer has not evaluated any attempts yet." />
     );
   }
 
   return (
-    <div style={{ padding: 4, display: "flex", flexDirection: "column", gap: 12 }}>
+    <div className="tl-stack">
       {reviews.map((iteration) => {
         const review = iteration.reviewer_response!;
         const verdict = effectiveVerdict(iteration);
         const verificationFailed = verificationBlocksCompletion(iteration);
 
         return (
-          <details key={iteration.iteration} open style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, overflow: "hidden" }}>
-            <summary style={{ display: "flex", alignItems: "center", gap: 8, padding: 12, cursor: "pointer" }}>
-              <span style={{ fontWeight: 600, color: "#e3e5ec" }}>Iteration {iteration.iteration} Review</span>
-              <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 12, background: `${review.verdict === "complete" ? "#73c69c" : review.verdict === "needs_changes" ? "#f5c842" : "#ff8a8a"}22`, color: review.verdict === "complete" ? "#73c69c" : review.verdict === "needs_changes" ? "#f5c842" : "#ff8a8a", fontWeight: 500, textTransform: "capitalize" }}>
-                {REVIEW_VERDICT_LABELS[review.verdict]}
-              </span>
+          <details key={iteration.iteration} open className="card tl-row">
+            <summary className="tl-row-summary">
+              <span className="tl-row-title">Iteration {iteration.iteration} Review</span>
+              <span className={`chip ${REVIEW_VERDICT_TONES[review.verdict]}`}>{REVIEW_VERDICT_LABELS[review.verdict]}</span>
               {verificationFailed && verdict === "needs_changes" && review.verdict === "complete" && (
-                <span style={{ fontSize: 10, color: "#ff8a8a" }}>Verification failed → treated as Needs Changes</span>
+                <span className="tl-meta tl-danger">Verification failed → treated as Needs Changes</span>
               )}
-              <span style={{ fontSize: 11, color: "#9aa0ad", marginLeft: "auto" }}>Started: {formatTimestamp(iteration.started_at)}</span>
+              <span className="tl-meta tl-push">Started: {formatTimestamp(iteration.started_at)}</span>
             </summary>
-            <div style={{ padding: "0 12 12" }}>
-              <p style={{ color: "#b4b8c6", margin: "0 0 12px" }}>{review.findings}</p>
+            <div className="tl-row-body">
+              <p className="tl-text">{review.findings}</p>
               {review.unresolved_issues.length > 0 && (
-                <div style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 11, color: "#ff8a8a", marginBottom: 4 }}>Unresolved Issues</div>
-                  <ul style={{ margin: 0, paddingLeft: 20, color: "#b4b8c6" }}>
+                <div>
+                  <div className="tl-label tl-danger">Unresolved Issues</div>
+                  <ul className="tl-list">
                     {review.unresolved_issues.map((issue, i) => <li key={i}>{issue}</li>)}
                   </ul>
                 </div>
               )}
               {review.suggested_fix && (
-                <details>
-                  <summary style={{ fontSize: 11, color: "var(--accent-text)", cursor: "pointer" }}>Suggested Fix</summary>
-                  <p style={{ marginTop: 8, color: "#b4b8c6" }}>{review.suggested_fix}</p>
-                </details>
+                <Disclosure label="Suggested Fix" tone="accent">
+                  <p className="tl-text tl-pre-wrap">{review.suggested_fix}</p>
+                </Disclosure>
               )}
               {review.verdict === "needs_changes" && (
-                <p style={{ color: "#f5c842", fontSize: 12, marginTop: 8 }}>Correction requested — the next attempt includes this feedback.</p>
+                <p className="tl-text tl-warning">Correction requested — the next attempt includes this feedback.</p>
               )}
             </div>
           </details>
@@ -864,53 +849,31 @@ function ReviewTab({ task }: { task: TaskRecord }) {
   );
 }
 
-function FilesTab({ task: _task, taskLevelChanges }: { task: TaskRecord; taskLevelChanges: ChangedFiles }) {
+function FilesTab({ taskLevelChanges }: { taskLevelChanges: ChangedFiles }) {
   const totalFiles = changedFilesCount(taskLevelChanges);
 
   if (totalFiles === 0) {
-    return (
-      <div style={{ padding: 24, textAlign: "center", color: "#9aa0ad" }}>
-        <strong>No files changed</strong>
-        <p style={{ marginTop: 8 }}>This task has not modified any files.</p>
-      </div>
-    );
+    return <EmptyTab icon="file" title="No files changed" text="This task has not modified any files." />;
   }
 
   return (
-    <div style={{ padding: 4 }}>
-      <h3 style={{ margin: "0 0 12px", fontSize: 14, color: "#e3e5ec" }}>Files Changed ({totalFiles})</h3>
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {taskLevelChanges.created.length > 0 && (
-          <div className="file-group" style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, overflow: "hidden" }}>
-            <div style={{ padding: 12, background: "#173322", borderBottom: "1px solid #2f3542" }}>
-              <strong style={{ color: "#73c69c" }}>Created ({taskLevelChanges.created.length})</strong>
+    <div className="tl-stack">
+      <h3 className="tl-h3">Files Changed ({totalFiles})</h3>
+      {FILE_GROUPS.map(({ key, label, tone }) => {
+        const files = taskLevelChanges[key];
+        return (
+          files.length > 0 && (
+            <div key={key} className="card tl-group">
+              <div className={`tl-group-head ${tone}`}>
+                <strong>{label} ({files.length})</strong>
+              </div>
+              <ul className="tl-list tl-files">
+                {files.map((f) => <li key={f}>{f}</li>)}
+              </ul>
             </div>
-            <ul style={{ margin: 0, padding: 12 }}>
-              {taskLevelChanges.created.map((f) => <li key={f} style={{ color: "#b4b8c6", fontSize: 12, marginBottom: 4, fontFamily: "monospace" }}>{f}</li>)}
-            </ul>
-          </div>
-        )}
-        {taskLevelChanges.modified.length > 0 && (
-          <div className="file-group" style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, overflow: "hidden" }}>
-            <div style={{ padding: 12, background: "#2d2510", borderBottom: "1px solid #2f3542" }}>
-              <strong style={{ color: "#f5c842" }}>Modified ({taskLevelChanges.modified.length})</strong>
-            </div>
-            <ul style={{ margin: 0, padding: 12 }}>
-              {taskLevelChanges.modified.map((f) => <li key={f} style={{ color: "#b4b8c6", fontSize: 12, marginBottom: 4, fontFamily: "monospace" }}>{f}</li>)}
-            </ul>
-          </div>
-        )}
-        {taskLevelChanges.deleted.length > 0 && (
-          <div className="file-group" style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, overflow: "hidden" }}>
-            <div style={{ padding: 12, background: "#2d1111", borderBottom: "1px solid #2f3542" }}>
-              <strong style={{ color: "#ff8a8a" }}>Deleted ({taskLevelChanges.deleted.length})</strong>
-            </div>
-            <ul style={{ margin: 0, padding: 12 }}>
-              {taskLevelChanges.deleted.map((f) => <li key={f} style={{ color: "#b4b8c6", fontSize: 12, marginBottom: 4, fontFamily: "monospace" }}>{f}</li>)}
-            </ul>
-          </div>
-        )}
-      </div>
+          )
+        );
+      })}
     </div>
   );
 }

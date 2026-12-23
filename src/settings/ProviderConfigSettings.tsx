@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AvailabilityCheck, ProviderStatus } from "../types";
 import { describeError, isLocalEndpointUrl, parseList } from "../lib/task";
+import { Icon } from "../components/Icon";
+import "./settings.css";
 
 // Provider Configuration Modal
 export function ProviderConfigModal({
@@ -43,6 +45,7 @@ export function ProviderConfigModal({
   );
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [cliPresets, setCliPresets] = useState<{ id: string; name: string; default_executable: string }[]>([]);
   const [selectedExecutorPreset, setSelectedExecutorPreset] = useState<{ id: string; name: string; default_executable: string } | null>(null);
 
@@ -126,26 +129,27 @@ export function ProviderConfigModal({
             className="icon-button small"
             onClick={onClose}
             title="Close"
+            aria-label="Close provider configuration"
           >
-            ×
+            <Icon name="x" />
           </button>
         </div>
 
         <div className="config-modal-body">
           {providerStatus && (
-            <div className="config-mode-banner">
+            <div className="settings-inline">
               {providerStatus.is_test_mode && (
-                <span className="beta-tag test-mode">TEST MODE</span>
+                <span className="chip warning">TEST MODE</span>
               )}
               {!providerStatus.is_test_mode && (
-                <span className="beta-tag">PRODUCTION MODE</span>
+                <span className="chip">PRODUCTION MODE</span>
               )}
             </div>
           )}
 
           <div className="config-form-row">
             <label>Planner Type</label>
-            <div className="config-radio-group">
+            <div className="settings-radio-group">
               <label>
                 <input
                   type="radio"
@@ -171,7 +175,7 @@ export function ProviderConfigModal({
 
           <div className="config-form-row">
             <label>Executor Type</label>
-            <div className="config-radio-group">
+            <div className="settings-radio-group">
               <label>
                 <input
                   type="radio"
@@ -226,7 +230,7 @@ export function ProviderConfigModal({
             <>
               <div className="config-form-row">
                 <label>CLI Executable</label>
-                <div style={{ display: "flex", gap: 8 }}>
+                <div className="settings-inline">
                   <input
                     type="text"
                     className="config-input"
@@ -242,9 +246,11 @@ export function ProviderConfigModal({
                         executable: cliExecutable.trim(),
                       }).then((result) => {
                         if (result.ok) {
-                          setError(`Available: ${result.path}`);
-                          setTimeout(() => setError(null), 3000);
+                          setError(null);
+                          setNotice(`Available: ${result.path}`);
+                          setTimeout(() => setNotice(null), 3000);
                         } else {
+                          setNotice(null);
                           setError(result.error || "Executable not found");
                         }
                       }).catch((e) => setError(describeError(e)));
@@ -408,8 +414,9 @@ export function ProviderConfigModal({
             />
           </div>
 
+          {notice && <div className="inline-success" role="status">{notice}</div>}
           {error && (
-            <div className="config-error">{error}</div>
+            <div className="inline-error" role="alert">{error}</div>
           )}
         </div>
 
@@ -421,7 +428,9 @@ export function ProviderConfigModal({
             className="primary-button"
             onClick={handleSave}
             disabled={isSaving}
+            aria-busy={isSaving}
           >
+            {isSaving && <span className="spinner" aria-hidden="true" />}
             {isSaving ? "Saving..." : "Save Configuration"}
           </button>
         </div>

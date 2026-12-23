@@ -1,5 +1,7 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Icon } from "../components/Icon";
+import "./features.css";
 
 type InstructionScope = "global" | "project" | "agent" | "task";
 type InstructionFormat = "markdown" | "plain_text" | "discovered_file";
@@ -44,6 +46,33 @@ function errMsg(e: unknown): string {
   try { return JSON.stringify(e); } catch { return String(e); }
 }
 
+// A save error that names a field is shown under that field; anything else above the form actions.
+type FormField = "title" | "content" | "task" | "targets" | "scope" | "form";
+const FIELD_HINTS: [string, FormField][] = [
+  ["task_id", "task"],
+  ["agent_targets", "targets"],
+  ["project_root", "scope"],
+  ["title", "title"],
+  ["content", "content"],
+];
+
+function fieldOf(message: string): FormField {
+  const lower = message.toLowerCase();
+  return FIELD_HINTS.find(([word]) => lower.includes(word))?.[1] ?? "form";
+}
+
+function FieldError({ message }: { message: string }) {
+  return (
+    <p className="inline-error" role="alert">
+      <Icon name="alert-circle" />
+      <span>Error: {message}</span>
+    </p>
+  );
+}
+
+const DISCOVERED_NOTICE =
+  "Discovered files are read-only references. Create a managed instruction to customize behavior.";
+
 const EMPTY_FORM = {
   title: "",
   content: "",
@@ -70,6 +99,9 @@ export default function InstructionManager({ projectRoot, projectId, taskId, onC
     "planner",
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const uid = useId();
+  const errorField = formError ? fieldOf(formError) : null;
 
   const selected = useMemo(() => items.find((i) => i.id === selectedId) ?? null, [items, selectedId]);
 
@@ -97,10 +129,11 @@ export default function InstructionManager({ projectRoot, projectId, taskId, onC
     setForm({ ...EMPTY_FORM, scope: projectRoot ? "project" : "global", task_id: taskId ?? "" });
     setPreview(null);
     setNotice(null);
+    setFormError(null);
   }
 
   function startEdit(rec: InstructionRecord) {
-    if (!rec.managed) { setNotice("Discovered files are read-only references. Create a managed instruction to customize behavior."); return; }
+    if (!rec.managed) { setNotice(DISCOVERED_NOTICE); return; }
     setEditingId(rec.id);
     setSelectedId(rec.id);
     setForm({
@@ -115,11 +148,13 @@ export default function InstructionManager({ projectRoot, projectId, taskId, onC
       task_id: rec.task_id ?? "",
     });
     setPreview(null);
+    setFormError(null);
   }
 
   async function save() {
     setSaving(true);
     setError(null);
+    setFormError(null);
     setNotice(null);
     try {
       const payload = {
@@ -143,7 +178,7 @@ export default function InstructionManager({ projectRoot, projectId, taskId, onC
       await refresh();
       setSelectedId(saved.id);
     } catch (e) {
-      setError(errMsg(e));
+      setFormError(errMsg(e));
     } finally {
       setSaving(false);
     }
@@ -183,107 +218,199 @@ export default function InstructionManager({ projectRoot, projectId, taskId, onC
     } catch (e) { setError(errMsg(e)); }
   }
 
+
+  const id = (name: string) => `${uid}-${name}`;
+
   return (
-    <div className="instruction-manager" style={{ display: "flex", flexDirection: "column", gap: 12, padding: 12, height: "100%", overflow: "auto", color: "#e5e7eb" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <div>
-          <strong>Instruction Manager</strong>
-          <div style={{ fontSize: 12, color: "#858895" }}>Managed instructions are stored in app data and applied predictably. Existing CLAUDE.md/AGENTS.md files are discovered read-only and never overwritten.</div>
+    <div className="fm">
+      <header className="config-modal-header fm-header">
+        <div className="fm-heading">
+          <h2 id={id("heading")}>Instruction Manager</h2>
+          <p className="muted-note">Managed instructions are stored in app data and applied predictably. Existing CLAUDE.md/AGENTS.md files are discovered read-only and never overwritten.</p>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button onClick={startCreate}>New</button>
-          <button onClick={() => void refresh()} disabled={loading}>{loading ? "Loading…" : "Refresh"}</button>
-          <select
-            value={previewAgent}
-            onChange={(e) => {
-              setPreviewAgent(e.target.value as "planner" | "executor");
-              setPreview(null);
-            }}
-            title="Agent stage to preview"
-          >
-            <option value="planner">planner</option>
-            <option value="executor">executor</option>
-          </select>
-          <button onClick={() => void runPreview()}>Preview Apply</button>
-          {onClose && <button onClick={onClose}>Close</button>}
+        <div className="fm-header-actions">
+          <button type="button" className="secondary-button small" onClick={startCreate}>
+            <Icon name="plus" />New
+          </button>
+          <button type="button" className="ghost-button small" onClick={() => void refresh()} disabled={loading} aria-busy={loading || undefined}>
+            {loading ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" />}
+            {loading ? "Loading…" : "Refresh"}
+          </button>
+          {onClose && (
+            <button type="button" className="icon-button small" onClick={onClose} aria-label="Close" title="Close">
+              <Icon name="x" />
+            </button>
+          )}
         </div>
-      </div>
-      {error && <div style={{ color: "#ff8a8a", fontSize: 12 }}>Error: {error}</div>}
-      {notice && <div style={{ color: "var(--accent-text)", fontSize: 12 }}>{notice}</div>}
-      <div style={{ display: "grid", gridTemplateColumns: "320px 1fr", gap: 12, minHeight: 320 }}>
-        <div style={{ border: "1px solid #2b2d35", borderRadius: 8, padding: 8, overflow: "auto" }}>
-          <div style={{ fontSize: 12, color: "#858895", marginBottom: 8 }}>Instructions ({items.length}) — project: {projectRoot || "none"}</div>
-          {items.map((r) => (
-            <div key={r.id} style={{ border: "1px solid #333741", borderRadius: 6, padding: 8, marginBottom: 8, background: selectedId === r.id ? "var(--surface-3)" : "#18191e", opacity: r.enabled ? 1 : 0.65 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <button onClick={() => { setSelectedId(r.id); setPreview(null); if (!r.managed) setNotice("Discovered files are read-only references. Create a managed instruction to customize behavior."); }} style={{ textAlign: "left", background: "transparent", border: 0, color: "inherit", padding: 0, flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: 13 }}>{r.title} {!r.managed ? <span style={{ fontSize: 11, color: "#b8a46a" }}>(discovered)</span> : null}</div>
-                  <div style={{ fontSize: 11, color: "#858895" }}>{r.scope} · {r.enabled ? "enabled" : "disabled"} · p{r.priority}{r.agent_targets.length ? ` · ${r.agent_targets.join(",")}` : ""}</div>
-                </button>
+      </header>
+
+      <div className="fm-body">
+        {error && (
+          <div className="inline-error" role="alert">
+            <Icon name="alert-circle" />
+            <span>Error: {error}</span>
+          </div>
+        )}
+        {notice && <p className={notice === DISCOVERED_NOTICE ? "fm-info" : "inline-success"} role="status">{notice}</p>}
+
+        <div className="fm-layout">
+          <section className="fm-list-pane" aria-label="Instructions">
+            <div className="fm-list-head">
+              <span className="eyebrow">Instructions ({items.length})</span>
+              <span className="truncate" title={projectRoot ?? undefined}>project: {projectRoot || "none"}</span>
+            </div>
+            {loading && items.length === 0 ? (
+              <div className="fm-list" aria-label="Loading instructions">
+                {[0, 1, 2].map((i) => <span key={i} className="skeleton fm-skeleton" />)}
               </div>
-              <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                {r.managed && <button onClick={() => startEdit(r)}>Edit</button>}
-                {r.managed && <button onClick={() => void toggleEnabled(r)}>{r.enabled ? "Disable" : "Enable"}</button>}
-                {r.managed && <button onClick={() => setConfirmDeleteId(r.id)}>Delete</button>}
+            ) : !loading && items.length === 0 ? (
+              <div className="empty-state fm-empty">
+                <span className="empty-state-icon"><Icon name="book" /></span>
+                <h3>No instructions yet</h3>
+                <p>Write one in the form. Open a project to list its CLAUDE.md and AGENTS.md files here.</p>
               </div>
-              {confirmDeleteId === r.id && (
-                <div style={{ marginTop: 6, fontSize: 12, color: "#ffcc80" }}>
-                  Delete this managed instruction?
-                  <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-                    <button onClick={() => void doDelete(r.id)}>Confirm Delete</button>
-                    <button onClick={() => setConfirmDeleteId(null)}>Cancel</button>
+            ) : (
+              <ul className="fm-list">
+                {items.map((r) => (
+                  <li key={r.id} className={`fm-row${selectedId === r.id ? " selected" : ""}${r.enabled ? "" : " is-disabled"}`}>
+                    <div className="fm-row-top">
+                      <button
+                        type="button"
+                        className="fm-row-main"
+                        aria-current={selectedId === r.id || undefined}
+                        onClick={() => { setSelectedId(r.id); setPreview(null); if (!r.managed) setNotice(DISCOVERED_NOTICE); }}
+                      >
+                        <span className="fm-row-title">
+                          <span className="fm-row-name">{r.title}</span>
+                          {!r.managed && <span className="fm-source">(discovered)</span>}
+                          {!r.enabled && <span className="chip">Disabled</span>}
+                        </span>
+                        <span className="fm-row-meta">{r.scope} · {r.enabled ? "enabled" : "disabled"} · p{r.priority}{r.agent_targets.length ? ` · ${r.agent_targets.join(",")}` : ""}</span>
+                      </button>
+                    </div>
+                    {r.managed && (
+                      <div className="fm-row-actions">
+                        <button type="button" className="ghost-button small" onClick={() => startEdit(r)}>Edit</button>
+                        <button type="button" className="secondary-button small" onClick={() => void toggleEnabled(r)}>{r.enabled ? "Disable" : "Enable"}</button>
+                        <button type="button" className="danger-button small" onClick={() => setConfirmDeleteId(r.id)}>Delete</button>
+                      </div>
+                    )}
+                    {confirmDeleteId === r.id && (
+                      <div className="fm-confirm" role="alertdialog" aria-label={`Delete ${r.title}`}>
+                        <span>Delete this managed instruction?</span>
+                        <div className="fm-confirm-actions">
+                          <button type="button" className="secondary-button small" onClick={() => setConfirmDeleteId(null)} autoFocus>Cancel</button>
+                          <button type="button" className="danger-button small" onClick={() => void doDelete(r.id)}>Confirm Delete</button>
+                        </div>
+                      </div>
+                    )}
+                    {r.read_error && <p className="fm-row-error">{r.read_error}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <div className="fm-detail">
+            <section className="card fm-section" aria-labelledby={id("form")}>
+              <div className="fm-section-head">
+                <h3 id={id("form")}>{editingId ? "Edit Managed Instruction" : "Create Managed Instruction"}</h3>
+              </div>
+              <div className="fm-form">
+                <div className="form-row">
+                  <label htmlFor={id("title")}>Title</label>
+                  <input id={id("title")} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} aria-invalid={errorField === "title" || undefined} />
+                  {errorField === "title" && <FieldError message={formError!} />}
+                </div>
+                <div className="fm-grid-2">
+                  <div className="form-row">
+                    <label htmlFor={id("scope")}>Scope</label>
+                    <select id={id("scope")} value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value as InstructionScope })} aria-invalid={errorField === "scope" || undefined}>
+                      <option value="global">global</option>
+                      <option value="project" disabled={!projectRoot}>project {projectRoot ? "" : "(open project first)"}</option>
+                      <option value="agent">agent</option>
+                      <option value="task">task</option>
+                    </select>
+                    {errorField === "scope" && <FieldError message={formError!} />}
+                  </div>
+                  <div className="form-row">
+                    <label htmlFor={id("format")}>Format</label>
+                    <select id={id("format")} value={form.format} onChange={(e) => setForm({ ...form, format: e.target.value as InstructionFormat })}>
+                      <option value="markdown">markdown</option>
+                      <option value="plain_text">plain_text</option>
+                    </select>
+                  </div>
+                  <div className="form-row">
+                    <label htmlFor={id("priority")}>Priority</label>
+                    <input id={id("priority")} type="number" value={form.priority} onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })} />
+                    <span className="config-hint">Lower applies first.</span>
+                  </div>
+                  <div className="form-row">
+                    <label htmlFor={id("tags")}>Tags</label>
+                    <input id={id("tags")} value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />
+                    <span className="config-hint">Comma-separated.</span>
                   </div>
                 </div>
-              )}
-              {r.read_error && <div style={{ fontSize: 11, color: "#ff8a8a", marginTop: 4 }}>{r.read_error}</div>}
-            </div>
-          ))}
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ border: "1px solid #2b2d35", borderRadius: 8, padding: 10 }}>
-            <div style={{ fontWeight: 600, marginBottom: 8 }}>{editingId ? "Edit Managed Instruction" : "Create Managed Instruction"}</div>
-            <div style={{ display: "grid", gap: 8 }}>
-              <label>Title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ width: "100%" }} /></label>
-              <label>Scope
-                <select value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value as InstructionScope })}>
-                  <option value="global">global</option>
-                  <option value="project" disabled={!projectRoot}>project {projectRoot ? "" : "(open project first)"}</option>
-                  <option value="agent">agent</option>
-                  <option value="task">task</option>
-                </select>
-              </label>
-              <label>Format
-                <select value={form.format} onChange={(e) => setForm({ ...form, format: e.target.value as InstructionFormat })}>
-                  <option value="markdown">markdown</option>
-                  <option value="plain_text">plain_text</option>
-                </select>
-              </label>
-              <label>Priority (lower applies first)<input type="number" value={form.priority} onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })} /></label>
-              <label>Agent targets (comma-separated; empty=all)<input value={form.agent_targets} onChange={(e) => setForm({ ...form, agent_targets: e.target.value })} placeholder="planner, executor, reviewer, claude, codex" /></label>
-              {form.scope === "task" && (
-                <label>Task ID<input value={form.task_id} onChange={(e) => setForm({ ...form, task_id: e.target.value })} placeholder="task id" /></label>
-              )}
-              <label>Tags<input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></label>
-              <label><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> Enabled</label>
-              <label>Content<textarea value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} rows={10} style={{ width: "100%", fontFamily: "monospace" }} /></label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : (editingId ? "Save Changes" : "Create")}</button>
-                <button onClick={startCreate}>Clear</button>
+                <div className="form-row">
+                  <label htmlFor={id("targets")}>Agent targets</label>
+                  <input id={id("targets")} value={form.agent_targets} onChange={(e) => setForm({ ...form, agent_targets: e.target.value })} placeholder="planner, executor, reviewer, claude, codex" aria-invalid={errorField === "targets" || undefined} />
+                  {errorField === "targets" ? <FieldError message={formError!} /> : <span className="config-hint">Comma-separated; empty applies to all agents.</span>}
+                </div>
+                {form.scope === "task" && (
+                  <div className="form-row">
+                    <label htmlFor={id("task")}>Task ID</label>
+                    <input id={id("task")} value={form.task_id} onChange={(e) => setForm({ ...form, task_id: e.target.value })} placeholder="task id" aria-invalid={errorField === "task" || undefined} />
+                    {errorField === "task" && <FieldError message={formError!} />}
+                  </div>
+                )}
+                <label className="fm-switch">
+                  <input type="checkbox" className="switch" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+                  Enabled
+                </label>
+                <div className="form-row">
+                  <label htmlFor={id("content")}>Content</label>
+                  <textarea id={id("content")} className="fm-code" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} rows={10} aria-invalid={errorField === "content" || undefined} />
+                  {errorField === "content" && <FieldError message={formError!} />}
+                </div>
+                {(errorField === "form" || (errorField === "task" && form.scope !== "task")) && <FieldError message={formError!} />}
+                <div className="fm-form-actions">
+                  <button type="button" className="primary-button" onClick={() => void save()} disabled={saving} aria-busy={saving || undefined}>
+                    {saving && <span className="spinner" aria-hidden="true" />}
+                    {saving ? "Saving…" : (editingId ? "Save Changes" : "Create")}
+                  </button>
+                  <button type="button" className="ghost-button" onClick={startCreate}>Clear</button>
+                </div>
               </div>
-            </div>
-          </div>
-          <div style={{ border: "1px solid #2b2d35", borderRadius: 8, padding: 10 }}>
-            <div style={{ fontWeight: 600, marginBottom: 8 }}>Preview</div>
-            {selected && !preview ? (
-              <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, margin: 0 }}>{selected.content || "(empty)"}</pre>
-            ) : null}
-            {preview ? (
-              <div>
-                <div style={{ fontSize: 12, color: "#858895", marginBottom: 6 }}>Applied refs: {preview.refs.map((r) => r.title).join(", ") || "(none)"}{preview.truncated ? " · truncated" : ""}</div>
-                {preview.warnings.map((w, i) => <div key={i} style={{ fontSize: 12, color: "#ffcc80" }}>Warning: {w}</div>)}
-                <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, marginTop: 8 }}>{preview.text || "(no managed instructions would be applied)"}</pre>
+            </section>
+
+            <section className="card fm-section" aria-labelledby={id("preview")}>
+              <div className="fm-section-head">
+                <h3 id={id("preview")}>Preview</h3>
+                <div className="fm-controls">
+                  <select
+                    value={previewAgent}
+                    onChange={(e) => {
+                      setPreviewAgent(e.target.value as "planner" | "executor");
+                      setPreview(null);
+                    }}
+                    title="Agent stage to preview"
+                    aria-label="Agent stage to preview"
+                  >
+                    <option value="planner">planner</option>
+                    <option value="executor">executor</option>
+                  </select>
+                  <button type="button" className="secondary-button small" onClick={() => void runPreview()}>Preview Apply</button>
+                </div>
               </div>
-            ) : !selected ? <div style={{ fontSize: 12, color: "#858895" }}>Select an instruction or click Preview Apply.</div> : null}
+              {selected && !preview ? <pre className="fm-pre">{selected.content || "(empty)"}</pre> : null}
+              {preview ? (
+                <>
+                  <p className="fm-meta-line">Applied refs: {preview.refs.map((r) => r.title).join(", ") || "(none)"}{preview.truncated ? " · truncated" : ""}</p>
+                  {preview.warnings.map((w, i) => <p key={i} className="config-warning">Warning: {w}</p>)}
+                  <pre className="fm-pre">{preview.text || "(no managed instructions would be applied)"}</pre>
+                </>
+              ) : !selected ? <p className="muted-note">Select an instruction or click Preview Apply.</p> : null}
+            </section>
           </div>
         </div>
       </div>

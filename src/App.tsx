@@ -79,6 +79,9 @@ function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  useEffect(() => {
+    invoke<number>("get_notification_unread_count", { projectId: null }).then(setUnreadNotifications, () => {});
+  }, []);
   const [taskReportOpen, setTaskReportOpen] = useState(false);
   const [taskReport, setTaskReport] = useState<TaskReport | null>(null);
   const [projectReportOpen, setProjectReportOpen] = useState(false);
@@ -100,6 +103,15 @@ function App() {
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
+  // Esc closes the settings dialogs; panels with their own Esc handling (palette, notifications, activity, reports) keep it.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      for (const close of [setAppearanceOpen, setConfigModalOpen, setHistoryOpen, setInstructionsOpen, setSkillsOpen, setTokenUsageOpen, setModelPrefsOpen, setProfilesOpen, setSessionsOpen, setAgentsOpen]) close(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [taskProfileId, setTaskProfileId] = useState("");
   const [taskAgentPresetId, setTaskAgentPresetId] = useState("");
   const [taskPriority, setTaskPriority] = useState(0);
@@ -748,10 +760,10 @@ function App() {
             <button type="button" className="secondary-button" onClick={() => void openProjectFolder()}>
               <Icon name="folder" size={14} /> Open folder
             </button>
-            <button type="button" className={`icon-button ${terminalOpen ? "nav-active" : ""}`} title="Toggle terminal" aria-pressed={terminalOpen} onClick={() => setTerminalOpen(!terminalOpen)}>
+            <button type="button" className="icon-button" title="Toggle terminal" aria-pressed={terminalOpen} onClick={() => setTerminalOpen(!terminalOpen)}>
               <Icon name="panel-bottom" size={16} />
             </button>
-            <button type="button" className={`icon-button ${agentOpen ? "nav-active" : ""}`} title={`Toggle agent panel (${shortcutLabel("toggle-agent")})`} aria-pressed={agentOpen} onClick={() => setAgentOpen(!agentOpen)}>
+            <button type="button" className="icon-button" title={`Toggle agent panel (${shortcutLabel("toggle-agent")})`} aria-pressed={agentOpen} onClick={() => setAgentOpen(!agentOpen)}>
               <Icon name="panel-right" size={16} />
             </button>
           </div>
@@ -899,6 +911,7 @@ function App() {
                             <span className="ax-project-initial large" aria-hidden="true">{project.name.slice(0, 1).toUpperCase()}</span>
                             {project.pinned && <span className="chip ts-tone-highlight"><Icon name="pin" size={11} /> Pinned</span>}
                           </span>
+                          <strong className="ax-project-card-name truncate">{project.name}</strong>
                           <span className="ax-project-card-root mono truncate">{project.root}</span>
                           {project.description && <span className="ax-project-card-desc">{project.description}</span>}
                           <span className="ax-project-card-foot">
@@ -979,7 +992,7 @@ function App() {
                   key={tab.id}
                   role="tab"
                   aria-selected={activeTerminal === tab.id}
-                  className={activeTerminal === tab.id ? "terminal-tab selected" : "terminal-tab"}
+                  className="tab terminal-tab"
                   onClick={() => {
                     if (tab.id === "SHELL") setShellMounted(true);
                     setActiveTerminal(tab.id);
@@ -1169,7 +1182,7 @@ function App() {
                     ? "Scheduler paused. New tasks wait in the queue."
                     : "Enter to send · Shift + Enter for a new line"}
             </span>
-            <button type="button" className="primary-button ax-send" onClick={() => void sendMessage()} disabled={!prompt.trim() || busy} aria-label="Send message">
+            <button type="button" className="primary-button ax-send" onClick={() => void sendMessage()} disabled={!prompt.trim() || busy} aria-label="Send message" aria-busy={pendingAction === "start"}>
               {pendingAction === "start" ? <span className="spinner" aria-hidden="true" /> : <Icon name="send" size={14} />}
             </button>
           </div>
@@ -1251,6 +1264,7 @@ function App() {
         onClose={() => setNotificationsOpen(false)}
         projects={workspaceState?.projects ?? []}
         activeProjectId={activeProject?.id ?? null}
+        onUnreadCountChange={setUnreadNotifications}
         onNavigateToTask={(taskId, _projectId) => {
           setNotificationsOpen(false);
           void loadTaskReport(taskId);
@@ -1333,7 +1347,7 @@ function App() {
 
       {instructionsOpen && (
         <div className="config-modal-backdrop" onClick={() => setInstructionsOpen(false)}>
-          <div className="config-modal" style={{ width: "min(1200px, 96vw)", maxWidth: "min(1200px, 96vw)", maxHeight: "90vh", overflow: "auto" }} onClick={(e) => e.stopPropagation()}>
+          <div className="config-modal feature-modal" onClick={(e) => e.stopPropagation()}>
             <InstructionManager
               projectRoot={projectPath}
               projectId={activeProject?.id ?? null}
@@ -1345,7 +1359,7 @@ function App() {
 
       {skillsOpen && (
         <div className="config-modal-backdrop" onClick={() => setSkillsOpen(false)}>
-          <div className="config-modal" style={{ width: "min(1200px, 96vw)", maxHeight: "90vh", overflow: "auto" }} onClick={(e) => e.stopPropagation()}>
+          <div className="config-modal feature-modal" onClick={(e) => e.stopPropagation()}>
             <SkillManager
               projectRoot={projectPath}
               onClose={() => setSkillsOpen(false)}

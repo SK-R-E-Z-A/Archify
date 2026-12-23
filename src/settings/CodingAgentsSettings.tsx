@@ -2,6 +2,8 @@ import { useState, useCallback, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { PromptDelivery, RegisteredCodingAgent, ManualAgentInput, DetectionReport } from "../types";
 import { describeError, parseList } from "../lib/task";
+import { Icon } from "../components/Icon";
+import "./settings.css";
 
 export function CodingAgentsModal({
   isOpen,
@@ -106,84 +108,84 @@ export function CodingAgentsModal({
   return (
     <div className="config-modal-backdrop" onClick={onClose}>
       <div
-        className="config-modal profiles-modal"
+        className="config-modal settings-wide"
         onClick={(event) => event.stopPropagation()}
-        style={{ maxWidth: 860 }}
       >
         <div className="config-modal-header">
           <h2>Coding-Agent Registry</h2>
-          <button className="icon-button small" onClick={onClose} title="Close">×</button>
+          <button className="icon-button small" onClick={onClose} title="Close" aria-label="Close coding agents">
+            <Icon name="x" />
+          </button>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: 20 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div style={{ fontSize: 13, color: "#9aa0ad" }}>
-              CLI coding agents execute tasks in your project repositories. Identity is separate from AI provider APIs. Use <code style={{ background: "#21252d", padding: "1px 4px", borderRadius: 4, color: "#73c69c" }}>Scan / Refresh Agents</code> to detect installed tools, or register a custom executable manually.
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
+        <div className="agents-body">
+          <div className="agents-intro">
+            <p>
+              CLI coding agents execute tasks in your project repositories. Identity is separate from AI provider APIs. Use <strong>Scan / Refresh Agents</strong> to detect installed tools, or register a custom executable manually.
+            </p>
+            <div className="settings-actions">
               <button
                 type="button"
                 className="secondary-button"
                 disabled={refreshing}
+                aria-busy={refreshing}
                 onClick={() => void handleRefresh()}
               >
+                {refreshing ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" />}
                 {refreshing ? "Scanning…" : "Scan / Refresh Agents"}
               </button>
               <button
                 type="button"
                 className="primary-button"
+                aria-expanded={showAddForm}
                 onClick={() => setShowAddForm(!showAddForm)}
               >
-                {showAddForm ? "Cancel" : "＋ Register Custom Agent"}
+                {showAddForm ? "Cancel" : <><Icon name="plus" />Register Custom Agent</>}
               </button>
             </div>
           </div>
 
-          {error && <div style={{ color: "#ff8a8a", fontSize: 13 }}>{error}</div>}
-          {successMessage && <div style={{ color: "#73c69c", fontSize: 13 }}>{successMessage}</div>}
+          {error && <div className="inline-error" role="alert">{error}</div>}
+          {successMessage && <div className="inline-success" role="status">{successMessage}</div>}
 
           {showAddForm && (
-            <form onSubmit={handleRegister} style={{ background: "#1a1d24", padding: 16, borderRadius: 8, display: "flex", flexDirection: "column", gap: 12, border: "1px solid #2f3542" }}>
-              <h3 style={{ margin: 0, fontSize: 14, color: "#e3e5ec" }}>Register Custom Coding Agent</h3>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                <label style={{ display: "flex", flexDirection: "column", fontSize: 12, gap: 4, color: "#9aa0ad" }}>
+            <form onSubmit={handleRegister} className="card settings-form agents-form">
+              <h3>Register Custom Coding Agent</h3>
+              <div className="settings-grid">
+                <label>
                   Display Name
                   <input
                     type="text"
                     value={manualName}
                     onChange={(event) => setManualName(event.target.value)}
                     placeholder="e.g. My Custom Agent"
-                    style={{ background: "#21252d", border: "1px solid #2f3542", borderRadius: 4, padding: "6px 8px", color: "#e3e5ec" }}
                   />
                 </label>
-                <label style={{ display: "flex", flexDirection: "column", fontSize: 12, gap: 4, color: "#9aa0ad" }}>
+                <label>
                   Executable Path or Command *
                   <input
                     type="text"
                     value={manualExecutable}
                     onChange={(event) => setManualExecutable(event.target.value)}
                     placeholder="e.g. my-agent or C:\tools\agent.exe"
-                    style={{ background: "#21252d", border: "1px solid #2f3542", borderRadius: 4, padding: "6px 8px", color: "#e3e5ec" }}
                   />
                 </label>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                <label style={{ display: "flex", flexDirection: "column", fontSize: 12, gap: 4, color: "#9aa0ad" }}>
+              <div className="settings-grid">
+                <label>
                   Default Arguments (comma separated)
                   <input
                     type="text"
                     value={manualArgs}
                     onChange={(event) => setManualArgs(event.target.value)}
                     placeholder="e.g. --run, --non-interactive"
-                    style={{ background: "#21252d", border: "1px solid #2f3542", borderRadius: 4, padding: "6px 8px", color: "#e3e5ec" }}
                   />
                 </label>
-                <label style={{ display: "flex", flexDirection: "column", fontSize: 12, gap: 4, color: "#9aa0ad" }}>
+                <label>
                   Prompt Delivery
                   <select
                     value={manualPromptDelivery}
                     onChange={(event) => setManualPromptDelivery(event.target.value as PromptDelivery)}
-                    style={{ background: "#21252d", border: "1px solid #2f3542", borderRadius: 4, padding: "6px 8px", color: "#e3e5ec" }}
                   >
                     <option value="prefixed_stdin">Prefixed Stdin (-p + stdin)</option>
                     <option value="stdin">Stdin Only</option>
@@ -191,57 +193,49 @@ export function CodingAgentsModal({
                   </select>
                 </label>
               </div>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <div className="settings-actions end">
                 <button type="button" className="secondary-button" onClick={() => setShowAddForm(false)}>Cancel</button>
-                <button type="submit" className="primary-button" disabled={submitting}>
+                <button type="submit" className="primary-button" disabled={submitting} aria-busy={submitting}>
+                  {submitting && <span className="spinner" aria-hidden="true" />}
                   {submitting ? "Registering…" : "Save Registration"}
                 </button>
               </div>
             </form>
           )}
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 440, overflowY: "auto" }}>
+          <div className="agents-list">
             {loading ? (
-              <div style={{ padding: 24, textAlign: "center", color: "#9aa0ad" }}>Loading registered agents…</div>
+              <div className="agents-loading">
+                <span className="spinner" aria-hidden="true" />
+                Loading registered agents…
+              </div>
             ) : agents.length === 0 ? (
-              <div style={{ padding: 24, textAlign: "center", color: "#9aa0ad", background: "#1a1d24", borderRadius: 8 }}>
-                No registered coding agents found. Click <code style={{ background: "#21252d", padding: "1px 4px", borderRadius: 4, color: "#73c69c" }}>Scan / Refresh Agents</code> to detect installed tools.
+              <div className="empty-state">
+                <span className="empty-state-icon"><Icon name="code" /></span>
+                <h3>No registered coding agents</h3>
+                <p>Click <strong>Scan / Refresh Agents</strong> to detect installed tools.</p>
               </div>
             ) : (
               agents.map((agent) => {
-                const isInstalled = agent.availability === "installed";
-                const badgeColor = isInstalled ? "#73c69c" : agent.availability === "detection_error" ? "#ff8a8a" : "#9aa0ad";
-                const badgeBg = isInstalled ? "#173322" : agent.availability === "detection_error" ? "#3a1c1c" : "#232731";
+                const tone = agent.availability === "installed" ? " success" : agent.availability === "detection_error" ? " danger" : "";
                 return (
-                  <div
-                    key={agent.id}
-                    style={{ background: "#1a1d24", border: "1px solid #2f3542", borderRadius: 8, padding: 14, display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}
-                  >
-                    <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <span style={{ fontWeight: 650, color: "#e3e5ec", fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{agent.name}</span>
-                        <span style={{ fontSize: 11, padding: "2px 6px", borderRadius: 4, background: badgeBg, color: badgeColor, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {agent.availability.replace("_", " ")}
-                        </span>
-                        <span style={{ fontSize: 11, color: "#9aa0ad", background: "#21252d", padding: "2px 6px", borderRadius: 4 }}>
-                          {agent.kind} · {agent.detection_method}
-                        </span>
+                  <div key={agent.id} className="card agent-row">
+                    <div className="agent-info">
+                      <div className="agent-title">
+                        <span className="agent-name truncate">{agent.name}</span>
+                        <span className={`chip${tone}`}>{agent.availability.replace("_", " ")}</span>
+                        <span className="chip">{agent.kind} · {agent.detection_method}</span>
                       </div>
-                      <div style={{ fontSize: 12, color: "#9aa0ad", fontFamily: "monospace" }}>
+                      <div className="agent-meta mono">
                         Executable: {agent.executable} {agent.resolved_path && agent.resolved_path !== agent.executable ? `(${agent.resolved_path})` : ""}
                       </div>
-                      {agent.version && (
-                        <div style={{ fontSize: 12, color: "#73c69c" }}>Version: {agent.version}</div>
-                      )}
-                      {agent.status_message && (
-                        <div style={{ fontSize: 12, color: "#ff8a8a" }}>{agent.status_message}</div>
-                      )}
+                      {agent.version && <div className="agent-meta">Version: {agent.version}</div>}
+                      {agent.status_message && <div className="agent-meta error">{agent.status_message}</div>}
                     </div>
                     {agent.kind === "custom" && (
                       <button
                         type="button"
-                        className="secondary-button"
-                        style={{ color: "#ff8a8a", borderColor: "#ff8a8a33" }}
+                        className="danger-button small"
                         onClick={() => void handleRemove(agent.id)}
                         title="Remove this custom agent registration"
                       >

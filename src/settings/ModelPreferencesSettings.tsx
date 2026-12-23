@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { RESPONSIBILITY_LABELS, ALL_RESPONSIBILITIES } from "../types";
 import type { AiResponsibilityId, ModelInfo, ModelPreferences, ModelSelection } from "../types";
 import { describeError } from "../lib/task";
+import { Icon } from "../components/Icon";
+import "./settings.css";
 
 export function ModelPreferencesModal({
   isOpen,
@@ -120,18 +122,19 @@ export function ModelPreferencesModal({
 
   return (
     <div className="config-modal-backdrop" onClick={onClose}>
-      <div className="config-modal model-prefs-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="config-modal settings-wide" onClick={(e) => e.stopPropagation()}>
         <div className="config-modal-header">
           <h2>Model Preferences</h2>
-          <div className="history-header-actions">
-            <button className="secondary-button" onClick={() => void load()} disabled={loading || saving}>
+          <div className="settings-header-actions">
+            <button className="secondary-button" onClick={() => void load()} disabled={loading || saving} aria-busy={loading}>
+              {loading && <span className="spinner" aria-hidden="true" />}
               {loading ? "Loading..." : "Refresh"}
             </button>
-            <button className="icon-button small" onClick={onClose} title="Close">×</button>
+            <button className="icon-button small" onClick={onClose} title="Close" aria-label="Close model preferences"><Icon name="x" /></button>
           </div>
         </div>
 
-        <div className="config-modal-body model-prefs-body">
+        <div className="config-modal-body">
           <div className="config-hint">
             Preferences are loaded from and saved to the backend. A selected/default model is a preference only;
             the backend/runtime determines actual execution. Project-level overrides and task-level manual selection
@@ -145,7 +148,7 @@ export function ModelPreferencesModal({
 
           {prefs && (
             <>
-              <div className="model-selection-status">
+              <div className="card model-status">
                 <strong>Backend selection preview (default context):</strong>{" "}
                 {selectionError
                   ? <span>Unavailable ({selectionError})</span>
@@ -153,13 +156,13 @@ export function ModelPreferencesModal({
                     ? <>{selectionPreview.model_name} ({selectionPreview.provider_name}) · strategy: {selectionPreview.strategy}{selectionPreview.auto_selected ? " · auto-selected" : ""}</>
                     : <span>No model currently selected by backend for the default context.</span>}
                 {savedPrefs?.auto_selection_enabled === false && (
-                  <div className="config-warning" style={{ marginTop: 8 }}>Automatic selection is disabled in saved backend preferences.</div>
+                  <div className="config-warning">Automatic selection is disabled in saved backend preferences.</div>
                 )}
               </div>
 
-              <div className="model-card">
+              <div className="card model-section">
                 <h3>Global Default Model</h3>
-                <div className="model-row">
+                <div className="model-fields">
                   <label>
                     Default model
                     <select value={prefs.default_model_id ?? ""} onChange={(e) => setDefault(e.target.value)} disabled={saving || loading}>
@@ -192,14 +195,14 @@ export function ModelPreferencesModal({
                 )}
               </div>
 
-              <div className="model-card">
+              <div className="card model-section">
                 <h3>Responsibility-Specific Preferences</h3>
                 {ALL_RESPONSIBILITIES.map((resp) => {
                   const rp = prefs.responsibility_preferences?.[resp];
                   const currentId = rp?.model_id ?? "";
                   const current = currentId ? modelById.get(currentId) : undefined;
                   return (
-                    <div key={resp} className="model-row" style={{ gridTemplateColumns: "180px 1fr 1fr" }}>
+                    <div key={resp} className="model-fields responsibility">
                       <label>
                         Responsibility
                         <input value={RESPONSIBILITY_LABELS[resp]} readOnly />
@@ -231,7 +234,7 @@ export function ModelPreferencesModal({
                         </select>
                       </label>
                       {(current?.deprecated || current?.available === false) && (
-                        <div className="config-warning" style={{ gridColumn: "1 / -1" }}>
+                        <div className="config-warning">
                           {RESPONSIBILITY_LABELS[resp]}: selected model is {current.deprecated ? "deprecated" : "unavailable"}.
                         </div>
                       )}
@@ -240,17 +243,17 @@ export function ModelPreferencesModal({
                 })}
               </div>
 
-              <div className="model-prefs-grid">
-                <div className="model-card">
+              <div className="model-columns">
+                <div className="card model-section">
                   <h3>Available Models ({availableModels.length})</h3>
                   {availableModels.length === 0 ? (
                     <p className="muted-note">No available models reported by the backend.</p>
                   ) : (
-                    <div className="model-catalog">
+                    <div className="model-catalog-list">
                       {availableModels.map((m) => (
-                        <div key={`${m.provider_id}:${m.id}`} className="model-catalog-item">
-                          <div className="name">{m.name} <span className="model-badges"><span className="model-badge available">available</span></span></div>
-                          <div className="meta">
+                        <div key={`${m.provider_id}:${m.id}`} className="model-catalog-row">
+                          <div className="model-catalog-name">{m.name} <span className="model-chips"><span className="chip success">available</span></span></div>
+                          <div className="model-catalog-meta">
                             id: {m.id} · provider: {m.provider_name} ({m.provider_id})
                             {m.context_window ? ` · ctx: ${m.context_window.toLocaleString()}` : ""}
                             {m.capabilities?.length ? ` · capabilities: ${m.capabilities.join(", ")}` : ""}
@@ -261,22 +264,22 @@ export function ModelPreferencesModal({
                     </div>
                   )}
                 </div>
-                <div className="model-card">
+                <div className="card model-section">
                   <h3>Deprecated / Unavailable ({unavailableOrDeprecated.length})</h3>
                   {unavailableOrDeprecated.length === 0 ? (
                     <p className="muted-note">No deprecated or unavailable models reported.</p>
                   ) : (
-                    <div className="model-catalog">
+                    <div className="model-catalog-list">
                       {unavailableOrDeprecated.map((m) => (
-                        <div key={`${m.provider_id}:${m.id}`} className="model-catalog-item">
-                          <div className="name">
+                        <div key={`${m.provider_id}:${m.id}`} className="model-catalog-row">
+                          <div className="model-catalog-name">
                             {m.name}{" "}
-                            <span className="model-badges">
-                              {m.deprecated && <span className="model-badge deprecated">deprecated</span>}
-                              {m.available === false && <span className="model-badge unavailable">unavailable</span>}
+                            <span className="model-chips">
+                              {m.deprecated && <span className="chip danger">deprecated</span>}
+                              {m.available === false && <span className="chip warning">unavailable</span>}
                             </span>
                           </div>
-                          <div className="meta">id: {m.id} · provider: {m.provider_name} ({m.provider_id})</div>
+                          <div className="model-catalog-meta">id: {m.id} · provider: {m.provider_name} ({m.provider_id})</div>
                         </div>
                       ))}
                     </div>
@@ -289,7 +292,8 @@ export function ModelPreferencesModal({
 
         <div className="config-modal-footer">
           <button className="secondary-button" onClick={onClose} disabled={saving}>Close</button>
-          <button className="primary-button" onClick={() => void save()} disabled={saving || loading || !prefs}>
+          <button className="primary-button" onClick={() => void save()} disabled={saving || loading || !prefs} aria-busy={saving}>
+            {saving && <span className="spinner" aria-hidden="true" />}
             {saving ? "Saving..." : "Save Preferences"}
           </button>
         </div>

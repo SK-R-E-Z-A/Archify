@@ -22,7 +22,7 @@ Components use semantic tokens only (`--bg-*`, `--surface-*`, `--border-*`, `--t
 
 - **Black (≈60%)** is the foundation: `--bg-app` (window), `--bg-chrome` (sidebar, status bar), `--bg-panel` (panels), then `--surface-1` to `--surface-4` for cards, inputs, hover and pressed layers. Depth comes from these steps and hairline borders, not from glows or gradients.
 - **Crimson (≈25%)** marks identity and intent: the primary button of a view (one per region), the selected navigation item, the active tab indicator, focus rings, the active agent, live progress. Never as large background fills, never on every card.
-- **Champagne gold (≈5%)** is rare: pinned projects, the "needs your attention / awaiting approval" state, and a few signature details. Never for buttons or body text.
+- **Champagne gold (≈5%)** is rare: pinned projects, the "needs your attention / awaiting approval" state, and a few signature details (the primary button's 1px top edge is the only gold on a button). Never as a button fill or for body text.
 - **Off-white and grays (≈10%)**: `--text-primary`, `--text-secondary` (descriptions, labels), `--text-tertiary` (metadata), `--text-disabled`.
 - **Status colours are not brand colours.** Errors use `--danger` (coral), warnings `--warning` (amber), success `--success` (green). A status is always shown with an icon and a word as well as a colour (spec 163).
 - The Light theme is a warm paper canvas with deeper crimson and bronze-gold. It is a separate palette in `tokens.css`, not an inversion. Check every new screen in both themes.
@@ -69,9 +69,26 @@ Motion explains change; it never decorates.
 - Reduced motion: the tokens collapse every duration when the OS asks for reduced motion or the user picks "Reduced" in Settings. JavaScript-driven motion must check `matchMedia("(prefers-reduced-motion: reduce)")` and `document.documentElement.dataset.motion === "reduced"`.
 - Live work uses `.live-dot.pulsing` or `.spinner`; never fake progress. Progress bars show real ratios (steps completed / steps total) and are labelled with the counts.
 
+## Buttons
+
+`base.css` is the only file that styles buttons; component CSS may set layout (margin, width, a fixed square size such as `.ax-send`) but never colour, border, radius or states.
+
+| Class | Use | Look |
+| --- | --- | --- |
+| `.primary-button` | the one main action of a region | crimson fill, 1px gold-tinted top edge, small shadow |
+| `.secondary-button` | every other action | `--surface-2`, `--border-default`, hairline top highlight |
+| `.ghost-button` | low-emphasis actions in toolbars and rows | transparent until hover |
+| `.danger-button` | destructive actions, named ("Remove project") | `--danger-soft` fill, `--danger` text and border |
+| `.icon-button` | icon-only actions (`aria-label` and `title` required) | square ghost |
+
+- Sizes: default `--control-h`; `.small` (or `.compact`) uses `--control-h-sm` and `--radius-sm`.
+- States: hover one surface step up (`--dur-fast`, `--ease-out`); press one step down, shadow off, `translateY(0.5px)` (`--dur-instant`); selected toggles use `aria-pressed="true"` (crimson tint, crimson text on icon buttons); keyboard focus is the global 2px `--focus-ring` outline with a 2px offset, never removed; disabled is 45% opacity with `not-allowed`; `aria-busy="true"` while working, with a `.spinner` inside.
+- Each variant only sets `--btn-bg`, `--btn-bg-hover`, `--btn-bg-active`, `--btn-fg`, `--btn-fg-hover`, `--btn-border`, `--btn-border-hover` and `--btn-shadow`; a new variant does the same.
+- Tabs: `.tabs` (`role="tablist"`) holding `.tab` buttons (`role="tab"`, `aria-selected`) with a crimson underline that grows in; counts use `.tab-count`. Option groups use `Segmented`. List rows that select something (sessions, profiles, history, sidebar items) use `--surface-3` on hover and `--accent-soft` with `--accent-border` when selected.
+
 ## Shared classes (`base.css`)
 
-Buttons: `.primary-button`, `.secondary-button`, `.ghost-button`, `.danger-button`, `.icon-button` (add `.small` or `.compact`). Surfaces: `.card`, `.card.interactive`, `.card.selected`, `.divider`. Text: `.eyebrow`, `.muted-note`, `.mono`, `.truncate`. Indicators: `.chip` (`.accent`, `.success`, `.warning`, `.danger`, `.highlight`), `.badge`, `.kbd`, `.live-dot`, `.spinner`, `.skeleton`, `.progress-track` + `.progress-fill` (`--progress: 0..1`). Messages: `.inline-error`, `.inline-success`, `.empty-state` (`.empty-state-icon`, `h3`, `p`, `.empty-state-actions`), `.toast-stack` + `.toast`. Controls: `Segmented`, `input.switch`. Dialogs: `.config-modal-backdrop` > `.config-modal` > `.config-modal-header` / `.config-modal-body` / `.config-modal-footer`. Motion: `.ax-enter`, `.ax-fade`, `.ax-stagger`. Print: `.print-target`, `.no-print`.
+Buttons (see above): `.primary-button`, `.secondary-button`, `.ghost-button`, `.danger-button`, `.icon-button` (add `.small` or `.compact`), `.tabs` + `.tab`. Surfaces: `.card`, `.card.interactive`, `.card.selected`, `.divider`. Text: `.eyebrow`, `.muted-note`, `.mono`, `.truncate`. Indicators: `.chip` (`.accent`, `.success`, `.warning`, `.danger`, `.highlight`), `.badge`, `.kbd`, `.live-dot`, `.spinner`, `.skeleton`, `.progress-track` + `.progress-fill` (`--progress: 0..1`). Messages: `.inline-error`, `.inline-success`, `.empty-state` (`.empty-state-icon`, `h3`, `p`, `.empty-state-actions`), `.toast-stack` + `.toast`. Controls: `Segmented`, `input.switch`. Dialogs: `.config-modal-backdrop` > `.config-modal` > `.config-modal-header` / `.config-modal-body` / `.config-modal-footer`. Motion: `.ax-enter`, `.ax-fade`, `.ax-stagger`. Print: `.print-target`, `.no-print`.
 
 ## States (spec section L)
 

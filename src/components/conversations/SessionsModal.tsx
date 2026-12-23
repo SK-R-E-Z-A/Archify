@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { TaskRecord, ProviderStatus, ProjectRecord, ProviderProfile, SessionKind, SessionRecord, CliAgentPreset } from "../../types";
 import { describeError, isLocalEndpointUrl } from "../../lib/task";
+import { Icon } from "../Icon";
 
 export function SessionsModal({
   isOpen,
@@ -333,9 +334,7 @@ export function SessionsModal({
       >
         <div className="config-modal-header">
           <h2>Independent Sessions</h2>
-          <button className="icon-button small" onClick={onClose} title="Close">
-            ×
-          </button>
+          <button type="button" className="icon-button small" onClick={onClose} title="Close (Esc)" aria-label="Close"><Icon name="x" size={14} /></button>
         </div>
 
         <div className="sessions-layout">
@@ -594,7 +593,10 @@ export function SessionsModal({
                   />
                   <button
                     type="button"
-                    className="send-button"
+                    className="primary-button ax-send"
+                    aria-label="Send message"
+                    title="Send message"
+                    aria-busy={sending}
                     onClick={() => void sendMessage()}
                     disabled={
                       !message.trim() ||
@@ -603,7 +605,7 @@ export function SessionsModal({
                       planningConversation
                     }
                   >
-                    {sending ? "…" : "↑"}
+                    {sending ? <span className="spinner" aria-hidden="true" /> : <Icon name="send" size={14} />}
                   </button>
                 </div>
               </>

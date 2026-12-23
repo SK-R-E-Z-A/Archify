@@ -83,7 +83,8 @@ export function ProjectMap({
     );
   }
   if (!data) return <div className="pmap-loading"><span className="spinner" aria-hidden="true" /> Loading the Project Map…</div>;
-  if (map.nodes.length === 0) {
+  // Agents and settings alone don't make a map: everything hangs off conversations and tasks.
+  if (!map.nodes.some((n) => n.column === "conversations" || n.column === "tasks")) {
     return (
       <div className="empty-state ax-enter">
         <span className="empty-state-icon"><Icon name="layers" /></span>

@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectRecord, TokenUsageRecord, UsageBucketStats, TokenUsageStats } from "../types";
 import { describeError, formatTimestamp, formatTokenCount, usageBucketRows } from "../lib/task";
+import { Icon } from "../components/Icon";
 
 export function UsageSection({
   title,
@@ -151,9 +152,7 @@ export function TokenUsageModal({
             <button className="danger-button" onClick={() => void handleClear()} disabled={loading || clearing}>
               {clearing ? "Clearing..." : "Clear Usage"}
             </button>
-            <button className="icon-button small" onClick={onClose} title="Close">
-              ×
-            </button>
+            <button type="button" className="icon-button small" onClick={onClose} title="Close (Esc)" aria-label="Close"><Icon name="x" size={14} /></button>
           </div>
         </div>
 

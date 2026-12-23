@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ProviderStatus, PromptDelivery, ProviderConfigInput, ProjectRecord, ProviderProfile, LocalModelPreset } from "../types";
 import { describeError, isLocalEndpointUrl, parseList } from "../lib/task";
+import { Icon } from "../components/Icon";
+import "./settings.css";
 
 export function ProfilesModal({
   isOpen,
@@ -197,30 +199,29 @@ export function ProfilesModal({
   return (
     <div className="config-modal-backdrop" onClick={onClose}>
       <div
-        className="config-modal profiles-modal"
+        className="config-modal settings-wide"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="config-modal-header">
           <h2>Provider Profiles</h2>
-          <button className="icon-button small" onClick={onClose} title="Close">
-            ×
+          <button className="icon-button small" onClick={onClose} title="Close" aria-label="Close provider profiles">
+            <Icon name="x" />
           </button>
         </div>
 
-        <div className="profiles-layout">
-          <div className="profiles-list">
+        <div className="profiles-body">
+          <div className="profiles-nav">
             {profiles.map((profile) => (
               <button
                 key={profile.id}
                 type="button"
-                className={`profile-item ${
-                  selectedId === profile.id ? "selected" : ""
-                }`}
+                className="profile-row"
+                aria-pressed={selectedId === profile.id}
                 onClick={() => setSelectedId(profile.id)}
               >
-                <span>
-                  {profile.name}
-                  {profile.is_default ? " ★" : ""}
+                <span className="profile-row-name">
+                  <span className="truncate">{profile.name}</span>
+                  {profile.is_default && <Icon name="star" title="Default profile" />}
                 </span>
                 <small>
                   {profile.project_id
@@ -232,15 +233,17 @@ export function ProfilesModal({
             ))}
             <button
               type="button"
-              className="profile-item new"
+              className="profile-row new"
+              aria-pressed={selectedId === ""}
               onClick={() => setSelectedId("")}
             >
-              ＋ New profile
+              <Icon name="plus" />
+              New profile
             </button>
           </div>
 
-          <div className="profiles-form">
-            <div className="form-row">
+          <div className="settings-form">
+            <div className="settings-grid">
               <label>
                 Name
                 <input
@@ -265,7 +268,7 @@ export function ProfilesModal({
               </label>
             </div>
 
-            <label className="checkbox-row">
+            <label className="settings-check">
               <input
                 type="checkbox"
                 checked={isDefault}
@@ -274,7 +277,7 @@ export function ProfilesModal({
               Default profile for this scope
             </label>
 
-            <div className="form-row">
+            <div className="settings-grid">
               <label>
                 Planner
                 <select
@@ -305,7 +308,7 @@ export function ProfilesModal({
                 placeholder="http://127.0.0.1:11434/v1"
               />
             </label>
-            <div className="form-row">
+            <div className="settings-grid">
               <label>
                 Model
                 <input
@@ -353,11 +356,12 @@ export function ProfilesModal({
                     : "Only needed for remote endpoints; local servers can run without a key."}
                 </span>
               </label>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <div className="settings-inline">
                 <button
                   type="button"
                   className="secondary-button"
                   disabled={providerTestStatus === "testing" || !endpoint.trim()}
+                  aria-busy={providerTestStatus === "testing"}
                   onClick={() => {
                     setProviderTestStatus("testing");
                     setProviderTestMessage("");
@@ -376,17 +380,13 @@ export function ProfilesModal({
                       });
                   }}
                 >
+                  {providerTestStatus === "testing" && <span className="spinner" aria-hidden="true" />}
                   {providerTestStatus === "testing" ? "Testing…" : "Test connection"}
                 </button>
                 {providerTestStatus !== "idle" && providerTestMessage && (
                   <span
-                    style={{
-                      fontSize: 12,
-                      color:
-                        providerTestStatus === "success"
-                          ? "#73c69c"
-                          : "#ff8a8a",
-                    }}
+                    className={providerTestStatus === "success" ? "inline-success" : "inline-error"}
+                    role={providerTestStatus === "success" ? "status" : "alert"}
                   >
                     {providerTestMessage}
                   </span>
@@ -394,7 +394,7 @@ export function ProfilesModal({
               </div>
             </div>
 
-            <div className="form-row">
+            <div className="settings-grid">
               <label>
                 CLI executable
                 <input
@@ -422,7 +422,7 @@ export function ProfilesModal({
               </button>
             )}
 
-            <div className="form-row">
+            <div className="settings-grid">
               <label>
                 Prompt delivery
                 <select
@@ -466,15 +466,17 @@ export function ProfilesModal({
               />
             </label>
 
-            {error && <div className="inline-error">{error}</div>}
+            {error && <div className="inline-error" role="alert">{error}</div>}
 
-            <div className="profiles-actions">
+            <div className="settings-actions">
               <button
                 type="button"
                 className="primary-button"
                 onClick={() => void saveProfile()}
                 disabled={saving}
+                aria-busy={saving}
               >
+                {saving && <span className="spinner" aria-hidden="true" />}
                 {saving ? "Saving..." : selectedId ? "Update profile" : "Create profile"}
               </button>
               {selectedId && (
