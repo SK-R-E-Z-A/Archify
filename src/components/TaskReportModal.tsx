@@ -4,6 +4,7 @@ import { Icon } from "./Icon";
 import { TaskStateChip } from "./task/TaskStatus";
 import type { TaskState } from "../types";
 import "./ReportModal.css";
+import { ExportMarkdownButton } from "./ExportMarkdownButton";
 
 export type TaskReport = {
   task_id: string;
@@ -177,6 +178,7 @@ export function TaskReportModal({
             {ready && <div className="rm-subtitle mono">Task {shortId(report.task_id)}</div>}
           </div>
           <div className="rm-header-actions">
+            {ready && <ExportMarkdownButton command="export_task_report_markdown" args={{ taskId: report.task_id }} defaultName={`archify-task-${shortId(report.task_id)}.md`} />}
             {ready && (
               <button type="button" className="secondary-button small" onClick={() => { if (onRefresh) onRefresh(); }} disabled={loading} aria-busy={loading}>
                 {loading ? "Refreshing..." : "Refresh"}

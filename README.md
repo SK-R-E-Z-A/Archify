@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-d6163b">
+  <img alt="Version 0.1.1" src="https://img.shields.io/badge/version-0.1.1-d6163b">
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-1f1f1f">
   <img alt="Tauri v2" src="https://img.shields.io/badge/Tauri-v2-24c8db">
   <img alt="Rust" src="https://img.shields.io/badge/backend-Rust-b7410e">
@@ -46,17 +46,18 @@ Every step is saved, streamed to the UI and survives a restart. Nothing runs wit
   automatically or registered by hand.
 - **Any model.** OpenAI-compatible cloud endpoints, or local servers such as Ollama and LM Studio
   with no API key.
-- **Conversations** per project that can be handed off as a task.
+- **Conversations** per project, with text files attached, that can be handed off as a task.
 - **Skills and instructions.** Reusable `SKILL.md` procedures and managed instructions, applied in a
   fixed order to the planner and executor.
 
 **See what happened**
 - **Live Work Graph.** Plan, steps, attempts, corrections, verification, changed files and reviews as
-  a tree that updates while the task runs. Pan, zoom, filter, search, focus mode.
+  a tree that updates while the task runs. Pan, zoom and pinch with a mouse, touchpad or touchscreen;
+  filter, search, focus mode, a minimap, and Replay to watch a past task rebuild step by step.
 - **Project Map.** Conversations, tasks, the areas of code they changed and the agents they used, all
   linked.
 - **Observed vs. claimed.** Reports keep what Archify measured (exit codes, test results, file
-  changes) apart from what the agents say they did.
+  changes) apart from what the agents say they did, and export to Markdown.
 - **Activity, notifications and token usage**, live, filterable and grouped by day, provider, model
   and project.
 - **Built-in terminal** with the orchestrator log, executor output and a problems list.
@@ -80,7 +81,7 @@ Every step is saved, streamed to the UI and survives a restart. Nothing runs wit
 ## Install
 
 Archify is Windows-first. Build the installer from source (below), then run
-`Archify_0.1.0_x64-setup.exe`.
+`Archify_0.1.1_x64-setup.exe`.
 
 - Works on 64-bit Windows 10 and 11, including Windows 11 on ARM through emulation.
 - Installs for the current user only, so no administrator rights are needed.
@@ -172,7 +173,7 @@ cd src-tauri; cargo test --no-fail-fast    # 354 backend tests
 ```
 
 ```powershell
-npm test                                   # 81 frontend tests (Vitest)
+npm test                                   # 86 frontend tests (Vitest)
 ```
 
 ```powershell
@@ -193,8 +194,9 @@ Archify's look is black, crimson and champagne gold. The rules live in
 
 ## Status
 
-Version 0.1.0, the first usable release. Windows is the supported platform; the Unix process-group
-code is written but not yet tested on Linux or macOS.
+Version 0.1.1. Windows is the supported platform. Every push runs the backend tests on Windows, Linux
+and macOS on GitHub, and pushing a version tag builds the Windows installer there and attaches it to
+the release.
 
 ## License
 

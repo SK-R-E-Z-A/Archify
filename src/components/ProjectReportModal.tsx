@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "./Icon";
 import "./ReportModal.css";
+import { ExportMarkdownButton } from "./ExportMarkdownButton";
 
 export type ProjectReport = {
   project_id: string;
@@ -109,6 +110,7 @@ export function ProjectReportModal({
             {ready && <div className="rm-subtitle">{project?.name || report.name}</div>}
           </div>
           <div className="rm-header-actions">
+            {ready && <ExportMarkdownButton command="export_project_report_markdown" args={{ projectId }} defaultName={`archify-${(project?.name || report.name || "project").replace(/[^\w.-]+/g, "-").toLowerCase()}-report.md`} />}
             {ready && (
               <button type="button" className="secondary-button small" onClick={() => { if (onRefresh) onRefresh(); }} disabled={loading} aria-busy={loading}>
                 {loading ? "Refreshing..." : "Refresh"}

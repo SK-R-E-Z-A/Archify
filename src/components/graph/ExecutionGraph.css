@@ -102,3 +102,16 @@
   :root:not([data-motion="full"]) .graph-edge.flowing, :root:not([data-motion="full"]) .graph-pulse, :root:not([data-motion="full"]) .graph-node-in { animation: none; }
 }
 [data-motion="reduced"] .graph-edge.flowing, [data-motion="reduced"] .graph-pulse, [data-motion="reduced"] .graph-node-in { animation: none; }
+
+/* Minimap: the whole tree in the corner, with a frame for what the canvas shows. */
+.graph-minimap {
+  position: absolute; left: var(--space-3); bottom: var(--space-3); z-index: 2;
+  border: 1px solid var(--border-default); border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-panel) 88%, transparent); box-shadow: var(--shadow-sm);
+  cursor: pointer; touch-action: none; overflow: hidden;
+}
+.graph-mini-node { fill: var(--surface-3); rx: 2; }
+.graph-mini-node.state-running, .graph-mini-node.state-attention { fill: var(--accent); }
+.graph-mini-node.state-failed { fill: var(--danger); }
+.graph-mini-node.state-completed { fill: color-mix(in srgb, var(--success) 70%, var(--surface-3)); }
+.graph-mini-view { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent-text); stroke-width: 1.5; }

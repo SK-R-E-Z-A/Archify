@@ -63,3 +63,20 @@ export function descendants(nodes: LayoutNode[], id: string): Set<string> {
   walk(id);
   return out;
 }
+
+/**
+ * A wheel event from a touchpad scroll pans; a pinch (ctrlKey) or a notched mouse wheel zooms.
+ * ponytail: mouse vs touchpad is guessed from the delta shape (whole 50+ steps, no sideways part);
+ * add a setting if a device guesses wrong.
+ */
+export function wheelIntent(e: { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean }): "pan" | "zoom" {
+  if (e.ctrlKey || e.deltaMode !== 0) return "zoom";
+  return e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50 ? "zoom" : "pan";
+}
+
+/** Clamp one pan axis so the tree (size px at current scale) can never leave the viewport (view px). */
+export function clampPan(offset: number, size: number, view: number, pad: number): number {
+  const a = pad;
+  const b = view - pad - size;
+  return Math.min(Math.max(offset, Math.min(a, b)), Math.max(a, b));
+}

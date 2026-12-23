@@ -1,5 +1,6 @@
 import type { Plan, VerificationResult, ChangedFiles, IterationRecord, TaskRecord, TaskGraph, PendingAction } from "../../types";
 import { TASK_STATE_LABELS, COMPONENT_STATE_LABELS, VERIFICATION_STATUS_LABELS, REVIEW_VERDICT_LABELS, taskStateClass, componentStateClass, verificationStatusClass, verdictClass, changedFilesCount, collectTaskChangedFiles, verificationBlocksCompletion, effectiveVerdict, graphProgress, dependencyLabel, formatDuration, formatTimestamp, shortId, projectName, taskResultTitle, taskResultClass, taskNextStep } from "../../lib/task";
+import { ExecutionGraph } from "../graph/ExecutionGraph";
 
 export function PlanCard({
   plan,
@@ -598,6 +599,8 @@ export function HistoryDetail({ task }: { task: TaskRecord }) {
       </div>
 
       {task.error && <div className="inline-error">{task.error}</div>}
+
+      <ExecutionGraph task={task} />
 
       <div className="history-section">
         <div className="plan-section-title">Outcome</div>

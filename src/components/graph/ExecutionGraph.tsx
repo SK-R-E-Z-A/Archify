@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
 import { Segmented } from "../Segmented";
 import type { TaskRecord } from "../../types";
 import { buildGraph, KIND_INFO, STATE_INFO, type GraphNode, type NodeKind } from "./model";
-import { descendants, layoutTree, NODE_H, NODE_W, type Orientation } from "./layout";
+import { clampPan, descendants, layoutTree, NODE_H, NODE_W, wheelIntent, type Orientation } from "./layout";
 import { usePersistentState } from "../../lib/layout";
 import "./ExecutionGraph.css";
 
@@ -13,6 +13,10 @@ const PAD = 40;
 const MIN_READABLE = 0.7;
 const clampK = (k: number) => Math.min(2, Math.max(0.25, k));
 const short = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const MINI_W = 168;
+const MINI_H = 104;
+const REPLAY_MS = 450;
+type Gesture = { px: number; py: number; x: number; y: number; k: number; dist: number; moved: boolean };
 
 /** The Live Work Graph: a hierarchical tree of the task's real plan, steps, attempts, checks and outcome. */
 export function ExecutionGraph({ task }: { projectId?: string | null; task: TaskRecord | null }) {
@@ -25,7 +29,10 @@ export function ExecutionGraph({ task }: { projectId?: string | null; task: Task
   const viewportRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<SVGGElement>(null);
   const view = useRef<View>({ x: 0, y: 0, k: 1 });
-  const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<Gesture | null>(null);
+  const miniViewRef = useRef<SVGRectElement>(null);
+  const [replay, setReplay] = useState<number | null>(null);
 
   const graph = useMemo(() => (task ? buildGraph(task) : { nodes: [], edges: [] }), [task]);
   const kinds = useMemo(() => [...new Set(graph.nodes.map((n) => n.kind))].filter((k) => k !== "task"), [graph]);
@@ -34,6 +41,8 @@ export function ExecutionGraph({ task }: { projectId?: string | null; task: Task
   // and the subtrees of collapsed nodes.
   const visible = useMemo(() => {
     const drop = new Set<string>();
+    // Replay reveals the nodes in the order the task produced them.
+    if (replay !== null) graph.nodes.slice(replay).forEach((n) => drop.add(n.id));
     for (const node of graph.nodes) {
       if (hidden.has(node.kind)) {
         drop.add(node.id);
@@ -42,7 +51,7 @@ export function ExecutionGraph({ task }: { projectId?: string | null; task: Task
     }
     for (const id of collapsed) descendants(graph.nodes, id).forEach((d) => drop.add(d));
     return graph.nodes.filter((n) => !drop.has(n.id));
-  }, [graph, hidden, collapsed]);
+  }, [graph, hidden, collapsed, replay]);
 
   const layout = useMemo(() => layoutTree(visible, orientation, collapsed), [visible, orientation, collapsed]);
   const byId = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph]);
@@ -61,10 +70,25 @@ export function ExecutionGraph({ task }: { projectId?: string | null; task: Task
   }, [visible]);
 
   // Pan and zoom write the transform straight to the SVG group: no React render per pointer move.
+  // The tree is clamped so it can never be dragged out of sight, and the minimap frame follows the view.
   const apply = useCallback(() => {
-    const { x, y, k } = view.current;
+    const box = viewportRef.current?.getBoundingClientRect();
+    const { k } = view.current;
+    if (box?.width) {
+      view.current.x = clampPan(view.current.x, layout.width * k, box.width, PAD);
+      view.current.y = clampPan(view.current.y, layout.height * k, box.height, PAD);
+    }
+    const { x, y } = view.current;
     layerRef.current?.setAttribute("transform", `translate(${x} ${y}) scale(${k})`);
-  }, []);
+    const mini = miniViewRef.current;
+    if (mini && box?.width) {
+      const s = Math.min(MINI_W / layout.width, MINI_H / layout.height);
+      mini.setAttribute("x", String((-x / k) * s));
+      mini.setAttribute("y", String((-y / k) * s));
+      mini.setAttribute("width", String((box.width / k) * s));
+      mini.setAttribute("height", String((box.height / k) * s));
+    }
+  }, [layout]);
 
   const centreOn = useCallback((id: string | null) => {
     const pos = id && layout.positions.get(id);
@@ -116,24 +140,94 @@ export function ExecutionGraph({ task }: { projectId?: string | null; task: Task
     if (selected && !byId.has(selected)) setSelected(null);
   }, [byId, selected]);
 
-  function onWheel(event: WheelEvent<HTMLDivElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12, event.clientX - box.left, event.clientY - box.top);
+  useEffect(() => {
+    if (replay === null) return;
+    const done = replay >= graph.nodes.length;
+    const timer = window.setTimeout(() => setReplay(done ? null : replay + 1), done ? REPLAY_MS * 3 : REPLAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [replay, graph.nodes.length]);
+
+  // A native, non-passive listener: React's onWheel is passive, so it could not stop the page scrolling under the graph.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (event: globalThis.WheelEvent) => {
+      event.preventDefault();
+      const box = el.getBoundingClientRect();
+      if (wheelIntent(event) === "zoom") {
+        zoom(Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0015)), event.clientX - box.left, event.clientY - box.top);
+      } else {
+        view.current = { ...view.current, x: view.current.x - event.deltaX, y: view.current.y - event.deltaY };
+        apply();
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoom, apply, focus, task]);
+
+  // One finger or the mouse pans, two fingers pinch-zoom. Dragging may start on a node; a tap still selects it.
+  function beginGesture(moved: boolean) {
+    const pts = [...pointers.current.values()];
+    if (!pts.length) { gesture.current = null; return; }
+    const px = pts.reduce((sum, p) => sum + p.x, 0) / pts.length;
+    const py = pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
+    const dist = pts.length > 1 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+    gesture.current = { px, py, dist, moved, ...view.current };
   }
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
-    if ((event.target as Element).closest(".graph-node")) return;
-    drag.current = { px: event.clientX, py: event.clientY, x: view.current.x, y: view.current.y };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    event.currentTarget.classList.add("panning");
+    if (event.button > 0 || (event.target as Element).closest(".graph-toggle")) return;
+    const fresh = pointers.current.size === 0;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    beginGesture(fresh ? false : gesture.current?.moved ?? false);
   }
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
-    if (!drag.current) return;
-    view.current = { ...view.current, x: drag.current.x + event.clientX - drag.current.px, y: drag.current.y + event.clientY - drag.current.py };
+    const g = gesture.current;
+    if (!g || !pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const pts = [...pointers.current.values()];
+    const cx = pts.reduce((sum, p) => sum + p.x, 0) / pts.length;
+    const cy = pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
+    if (!g.moved && Math.hypot(cx - g.px, cy - g.py) < 4) return;
+    if (!g.moved) {
+      g.moved = true;
+      event.currentTarget.classList.add("panning");
+    }
+    // Capture can fail for a pointer that was just released; panning works without it.
+    try { if (!event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    const box = event.currentTarget.getBoundingClientRect();
+    if (pts.length > 1 && g.dist) {
+      const k = clampK((g.k * Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)) / g.dist);
+      const lx = (g.px - box.left - g.x) / g.k;
+      const ly = (g.py - box.top - g.y) / g.k;
+      view.current = { k, x: cx - box.left - lx * k, y: cy - box.top - ly * k };
+    } else {
+      view.current = { ...view.current, x: g.x + cx - g.px, y: g.y + cy - g.py };
+    }
     apply();
   }
   function onPointerUp(event: PointerEvent<HTMLDivElement>) {
-    drag.current = null;
-    event.currentTarget.classList.remove("panning");
+    if (!pointers.current.delete(event.pointerId)) return;
+    const moved = gesture.current?.moved ?? false;
+    beginGesture(moved);
+    if (!pointers.current.size) {
+      event.currentTarget.classList.remove("panning");
+      // Keep the flag until the click that follows this pointerup has been swallowed.
+      gesture.current = moved ? { px: 0, py: 0, x: 0, y: 0, k: 1, dist: 0, moved: true } : null;
+      window.setTimeout(() => { if (!pointers.current.size) gesture.current = null; }, 0);
+    }
+  }
+  function onMiniPointer(event: PointerEvent<SVGSVGElement>) {
+    if (event.type === "pointerdown") event.currentTarget.setPointerCapture(event.pointerId);
+    else if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const mini = event.currentTarget.getBoundingClientRect();
+    const box = viewportRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const s = Math.min(MINI_W / layout.width, MINI_H / layout.height);
+    const { k } = view.current;
+    const lx = (event.clientX - mini.left) / s;
+    const ly = (event.clientY - mini.top) / s;
+    view.current = { k, x: box.width / 2 - lx * k, y: box.height / 2 - ly * k };
+    apply();
   }
   function onViewportKey(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget) return;
@@ -244,6 +338,9 @@ export function ExecutionGraph({ task }: { projectId?: string | null; task: Task
           <button type="button" className="icon-button small" title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoom(1.2)}><Icon name="plus" size={12} /></button>
           <button type="button" className="icon-button small" title="Fit to view (0)" aria-label="Fit to view" onClick={fit}><Icon name="gauge" size={12} /></button>
           <button type="button" className="icon-button small" title="Centre the active node" aria-label="Centre the active node" disabled={!activeId} onClick={() => centreOn(activeId)}><Icon name="activity" size={12} /></button>
+          <button type="button" className="icon-button small" title={replay === null ? "Replay how the task unfolded" : "Stop the replay"} aria-label={replay === null ? "Replay the task" : "Stop the replay"} aria-pressed={replay !== null} onClick={() => setReplay(replay === null ? 1 : null)}>
+            <Icon name={replay === null ? "play" : "stop"} size={12} />
+          </button>
           <button type="button" className="icon-button small" title={focus ? "Exit focus mode (Esc)" : "Focus mode"} aria-label={focus ? "Exit focus mode" : "Focus mode"} aria-pressed={focus} onClick={() => setFocus(!focus)}>
             <Icon name={focus ? "x" : "external"} size={12} />
           </button>
@@ -255,8 +352,8 @@ export function ExecutionGraph({ task }: { projectId?: string | null; task: Task
           ref={viewportRef}
           className="graph-viewport"
           tabIndex={0}
-          aria-label="Graph canvas. Drag to pan, scroll to zoom, plus and minus keys zoom, 0 fits."
-          onWheel={onWheel}
+          aria-label="Graph canvas. Drag or two-finger scroll to pan, pinch or mouse wheel to zoom, plus and minus keys zoom, 0 fits."
+          onClickCapture={(event) => { if (gesture.current?.moved) { event.stopPropagation(); gesture.current = null; } }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -319,6 +416,28 @@ export function ExecutionGraph({ task }: { projectId?: string | null; task: Task
             </g>
           </svg>
         </div>
+
+        {visible.length > 6 && (
+          <svg
+            className="graph-minimap"
+            width={MINI_W}
+            height={MINI_H}
+            viewBox={`0 0 ${MINI_W} ${MINI_H}`}
+            aria-label="Minimap. Click or drag to move the view."
+            role="img"
+            onPointerDown={onMiniPointer}
+            onPointerMove={onMiniPointer}
+          >
+            {(() => {
+              const s = Math.min(MINI_W / layout.width, MINI_H / layout.height);
+              return visible.map((node) => {
+                const pos = layout.positions.get(node.id);
+                return pos ? <rect key={node.id} className={`graph-mini-node state-${node.state}`} x={pos.x * s} y={pos.y * s} width={NODE_W * s} height={NODE_H * s} /> : null;
+              });
+            })()}
+            <rect ref={miniViewRef} className="graph-mini-view" />
+          </svg>
+        )}
 
         {selectedNode && (
           <aside className="graph-inspector" aria-label="Node details">

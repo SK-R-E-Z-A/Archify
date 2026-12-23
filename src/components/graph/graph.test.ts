@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IterationRecord, TaskRecord } from "../../types";
 import { buildGraph } from "./model";
-import { descendants, layoutTree, NODE_H, NODE_W } from "./layout";
+import { clampPan, descendants, layoutTree, NODE_H, NODE_W, wheelIntent } from "./layout";
 
 function task(patch: Partial<TaskRecord>): TaskRecord {
   return {
@@ -80,5 +80,25 @@ describe("layoutTree", () => {
     expect(right.positions.get("a1")!.x).toBeGreaterThan(right.positions.get("a")!.x);
     const folded = layoutTree(nodes.filter((n) => !descendants(nodes, "a").has(n.id)), "down", new Set(["a"]));
     expect(folded.positions.has("a1")).toBe(false);
+  });
+});
+
+describe("graph navigation", () => {
+  it("pans on a touchpad scroll and zooms on a pinch or a mouse wheel", () => {
+    expect(wheelIntent({ deltaX: 3, deltaY: 7.5, deltaMode: 0, ctrlKey: false })).toBe("pan");
+    expect(wheelIntent({ deltaX: 0, deltaY: 4, deltaMode: 0, ctrlKey: false })).toBe("pan");
+    expect(wheelIntent({ deltaX: 0, deltaY: -12.2, deltaMode: 0, ctrlKey: true })).toBe("zoom");
+    expect(wheelIntent({ deltaX: 0, deltaY: 100, deltaMode: 0, ctrlKey: false })).toBe("zoom");
+    expect(wheelIntent({ deltaX: 0, deltaY: 3, deltaMode: 1, ctrlKey: false })).toBe("zoom");
+  });
+
+  it("never lets the tree leave the viewport", () => {
+    // A wide tree (1000 px) in a 400 px viewport: its edges may not pull inside the padding.
+    expect(clampPan(500, 1000, 400, 40)).toBe(40);
+    expect(clampPan(-2000, 1000, 400, 40)).toBe(400 - 40 - 1000);
+    expect(clampPan(-100, 1000, 400, 40)).toBe(-100);
+    // A small tree (100 px) stays inside the viewport.
+    expect(clampPan(-50, 100, 400, 40)).toBe(40);
+    expect(clampPan(900, 100, 400, 40)).toBe(400 - 40 - 100);
   });
 });

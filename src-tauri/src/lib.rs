@@ -1223,6 +1223,7 @@ async fn mark_model_deprecated(
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // one argument per IPC field the frontend sends
 async fn record_token_usage(
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,

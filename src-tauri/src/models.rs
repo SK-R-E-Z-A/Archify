@@ -353,20 +353,20 @@ pub enum ComponentState {
 
 impl ComponentState {
     pub fn can_transition_to(&self, next: &ComponentState) -> bool {
-        match (self, next) {
-            (ComponentState::Pending, ComponentState::Ready) => true,
-            (ComponentState::Pending, ComponentState::Skipped) => true,
-            (ComponentState::Ready, ComponentState::Running) => true,
-            (ComponentState::Ready, ComponentState::Skipped) => true,
-            (ComponentState::Running, ComponentState::Verifying) => true,
-            (ComponentState::Running, ComponentState::Completed) => true,
-            (ComponentState::Running, ComponentState::Failed) => true,
-            (ComponentState::Verifying, ComponentState::Completed) => true,
-            (ComponentState::Verifying, ComponentState::Failed) => true,
-            (ComponentState::Failed, ComponentState::Retrying) => true,
-            (ComponentState::Retrying, ComponentState::Running) => true,
-            _ => false,
-        }
+        matches!(
+            (self, next),
+            (ComponentState::Pending, ComponentState::Ready)
+                | (ComponentState::Pending, ComponentState::Skipped)
+                | (ComponentState::Ready, ComponentState::Running)
+                | (ComponentState::Ready, ComponentState::Skipped)
+                | (ComponentState::Running, ComponentState::Verifying)
+                | (ComponentState::Running, ComponentState::Completed)
+                | (ComponentState::Running, ComponentState::Failed)
+                | (ComponentState::Verifying, ComponentState::Completed)
+                | (ComponentState::Verifying, ComponentState::Failed)
+                | (ComponentState::Failed, ComponentState::Retrying)
+                | (ComponentState::Retrying, ComponentState::Running)
+        )
     }
 
     pub fn transition_to(&mut self, next: ComponentState) -> Result<(), String> {

@@ -864,6 +864,9 @@
   padding-top: 6px;
   border-top: 1px solid var(--border-default);
 }
+.session-attachments { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.session-attachments .chip { max-width: 240px; }
+.session-attachments .icon-button { width: 18px; height: 18px; min-height: 0; padding: 0; }
 
 /* ---- Token usage ---- */
 

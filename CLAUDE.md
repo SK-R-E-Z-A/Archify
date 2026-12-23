@@ -7,7 +7,7 @@ Archify is a Tauri desktop application (Rust backend + React/TypeScript frontend
 - **Backend**: Rust (Tauri v2) at `src-tauri/`
 - **Frontend**: React 19 / TypeScript / Vite at `src/`
 - **Design**: Archify identity: black / crimson / champagne-gold, Dark Red default plus a Light theme. Tokens in `src/styles/tokens.css`, rules in `docs/DESIGN_SYSTEM.md`, spec in `docs/UI_VISION.md`.
-- **Test Suite**: 354 Rust tests passing (4 ignored) and 81 frontend tests (`npm test`).
+- **Test Suite**: 354 Rust tests passing (4 ignored) and 86 frontend tests (`npm test`).
 
 ---
 
@@ -322,6 +322,21 @@ Archify is a Tauri desktop application (Rust backend + React/TypeScript frontend
 **Status**: ✅ **COMPLETE**
 
 ## Persistent Project Change Log
+
+### 2026-12-23 — Graph navigation, Settings screen, export and attachments, lint
+
+**Task**: Polish pass: make the Live Work Graph easy to use with a touchpad or fingers and finish it (framing, minimap, replay), add the missing Markdown-export and conversation-attachment buttons, replace the settings pop-ups with one Settings screen, fix the 16 clippy warnings and the stale GitHub release tag.
+
+**Changes**:
+- **Graph** (`src/components/graph/`): `layout.ts` gains `wheelIntent` (touchpad scroll pans, pinch or notched mouse wheel zooms; `ponytail:` comment names the heuristic) and `clampPan` (the tree can never be dragged out of view). `ExecutionGraph.tsx`: native non-passive wheel listener so the page behind no longer scrolls; one-finger/mouse drag can start on a node (a tap still selects it, a drag's click is swallowed); two-finger pinch zoom; minimap (bottom-left, click or drag to move); Replay button that rebuilds the graph node by node. History shows the graph for past tasks (`HistoryDetail`). Tests: `graph.test.ts` (2 new).
+- **Export**: `src/components/ExportMarkdownButton.tsx` (+ test, 3 cases) asks where to save and calls `export_task_report_markdown` / `export_project_report_markdown`; added to both report dialogs.
+- **Attachments**: `SessionsModal.tsx` has a paperclip button (native file picker), removable chips, sends `attachments` with the message and restores them on failure; sent messages list their attached files. `SessionMessage.attachments` added to `src/types.ts`.
+- **Settings screen** (`src/App.tsx`, `src/shell.css`): the eight settings pop-ups (General, Provider profiles, Coding agents, Models, Instructions, Skills, Token usage, Appearance) are sections of one page with a section list; the sidebar, palette and shortcuts open the right section. Each section reuses its dialog component; CSS in `.ax-settings-host` removes the overlay and the close controls. The agent panel hides on the Settings screen.
+- **Lint**: `cargo clippy --all-targets` 16 → 0 warnings. `matches!` in `ComponentState::can_transition_to`; `#[allow(clippy::too_many_arguments)]` with reasons on the `record_token_usage` command and workspace method and the `review` trait method; test module renamed `task_state_tests`; `stall_watchdog` tests allow `await_holding_lock` (the lock only orders tests); HTTP usage tests read the tracker after awaiting the mock server.
+- **GitHub**: the v0.1.0 release installer was replaced with the current build and the `v0.1.0` tag moved to `14aba65`, the commit it was built from.
+- **Release 0.1.1**: version bumped in `package.json`, `Cargo.toml`, `tauri.conf.json`; installer publisher set to "Reza" (`bundle.publisher`, `copyright`, Cargo `authors`). The app `identifier` stays `com.skrez.archify`, because changing it moves the user's data folder. CI (`.github/workflows/ci.yml`) now runs the Rust job on macOS too, with `fail-fast: false`. New `.github/workflows/release.yml`: a `v*` tag builds the NSIS installer on `windows-latest` with `tauri-apps/tauri-action@v1` and attaches it to the release. Code signing was skipped on purpose (no paid certificate; SignPath declined by the user because the certificate would carry their name, not the user's), so SmartScreen still warns.
+
+**Verification**: `cargo test --no-fail-fast` 354 passed / 0 failed / 4 ignored; `cargo clippy --all-targets` 0 warnings; `cargo fmt --check` clean; `npx tsc --noEmit` clean; `npm test` 86/86 (12 files); `npm run build` clean. Graph gestures, minimap, replay and the Settings sections checked in the browser preview; attachments and export need the desktop app (native file dialogs) and were not exercised end to end. Installer not rebuilt for these changes.
 
 ### 2026-12-23 — Notifications, Activity, one button system
 

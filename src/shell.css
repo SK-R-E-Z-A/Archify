@@ -284,3 +284,31 @@
 }
 
 .ax-view-switch { display: flex; justify-content: flex-start; margin-bottom: var(--space-3); }
+
+/* ---- Settings screen: one page with a section list; each section reuses its dialog's content. ---- */
+.ax-settings {
+  flex: 1; min-height: 0; display: grid; grid-template-columns: 224px minmax(0, 1fr);
+  animation: ax-fade-in var(--dur-base) var(--ease-out);
+}
+.ax-settings-nav {
+  display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto;
+  padding: var(--space-5) var(--space-3); border-right: 1px solid var(--border-subtle); background: var(--bg-chrome);
+}
+.ax-settings-nav .ax-title { padding: 0 var(--space-3) var(--space-3); }
+.ax-settings-host { min-height: 0; overflow: auto; padding: var(--space-5) var(--space-6); }
+/* The dialog frame becomes the page: no overlay, no floating card, and the card covers its wrapper
+   so a click beside it can never act as a backdrop click. */
+.ax-settings-host .config-modal-backdrop {
+  position: static; inset: auto; z-index: auto; display: block; max-width: 1100px; padding: 0;
+  background: none; backdrop-filter: none; animation: none;
+}
+.ax-settings-host .config-modal,
+.ax-settings-host .config-modal.feature-modal {
+  width: 100%; max-width: none; max-height: none; overflow: visible;
+  box-shadow: var(--hairline-highlight); border-radius: var(--radius-lg);
+  animation: ax-fade-in var(--dur-base) var(--ease-out) both;
+}
+.ax-settings-host .config-modal-body { overflow: visible; }
+/* You leave Settings from the section list or the sidebar, so the dialogs' close controls go. */
+.ax-settings-host .icon-button[aria-label^="Close"],
+.ax-settings-host .config-modal-footer:has(> .secondary-button:only-child) { display: none; }

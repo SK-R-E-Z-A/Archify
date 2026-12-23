@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { TaskRecord, ProviderStatus, ProjectRecord, ProviderProfile, SessionKind, SessionRecord, CliAgentPreset } from "../../types";
 import { describeError, isLocalEndpointUrl } from "../../lib/task";
@@ -35,6 +36,7 @@ export function SessionsModal({
   const [presetId, setPresetId] = useState("claude");
   const [executable, setExecutable] = useState("");
   const [message, setMessage] = useState("");
+  const [attachments, setAttachments] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [sending, setSending] = useState(false);
@@ -268,16 +270,26 @@ export function SessionsModal({
     }
   }
 
+  async function attachFiles() {
+    const picked = await open({ multiple: true, directory: false, title: "Attach text files" });
+    if (!picked) return;
+    const paths = Array.isArray(picked) ? picked : [picked];
+    setAttachments((previous) => [...new Set([...previous, ...paths])]);
+  }
+
   async function sendMessage() {
     const text = message.trim();
     if (!selected || !text || sending || selected.busy) return;
+    const files = attachments;
     setSending(true);
     setError(null);
     setMessage("");
+    setAttachments([]);
     try {
       const updated = await invoke<SessionRecord>("send_session_message", {
         sessionId: selected.id,
         content: text,
+        attachments: files.length ? files : null,
       });
       setSessions((previous) =>
         previous.map((session) =>
@@ -287,6 +299,7 @@ export function SessionsModal({
     } catch (sendError) {
       setError(describeError(sendError));
       setMessage(text);
+      setAttachments(files);
       await load();
     } finally {
       setSending(false);
@@ -540,6 +553,15 @@ export function SessionsModal({
                               : "SYSTEM"}
                         </div>
                         <p>{entry.content}</p>
+                        {entry.attachments?.length ? (
+                          <ul className="session-attachments" aria-label="Attached files">
+                            {entry.attachments.map((file) => (
+                              <li key={file.path} className="chip" title={file.path}>
+                                <Icon name="paperclip" size={11} /> {file.name}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                         {entry.duration_ms !== null && (
                           <small>
                             {(entry.duration_ms / 1000).toFixed(1)}s
@@ -578,7 +600,35 @@ export function SessionsModal({
                   </div>
                 )}
 
+                {attachments.length > 0 && (
+                  <ul className="session-attachments pending" aria-label="Files to attach">
+                    {attachments.map((path) => (
+                      <li key={path} className="chip" title={path}>
+                        <Icon name="paperclip" size={11} /> {path.split(/[\\/]/).pop()}
+                        <button
+                          type="button"
+                          className="icon-button small"
+                          aria-label={`Remove ${path.split(/[\\/]/).pop()}`}
+                          onClick={() => setAttachments((previous) => previous.filter((p) => p !== path))}
+                        >
+                          <Icon name="x" size={10} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
                 <div className="session-composer">
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="Attach files"
+                    title="Attach text files (up to 10, 512 KB each)"
+                    onClick={() => void attachFiles()}
+                    disabled={sending || selected.busy}
+                  >
+                    <Icon name="paperclip" size={14} />
+                  </button>
                   <textarea
                     value={message}
                     onChange={(event) => setMessage(event.target.value)}

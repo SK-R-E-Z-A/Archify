@@ -4841,6 +4841,7 @@ impl Workspace {
     // ---------------------------------------------------------------------------
 
     /// Record token usage
+    #[allow(clippy::too_many_arguments)] // mirrors the record_token_usage command
     pub async fn record_token_usage(
         &self,
         input_tokens: Option<u64>,

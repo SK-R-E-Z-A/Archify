@@ -103,6 +103,7 @@ pub trait PlannerReviewer: Send + Sync {
         feedback: Option<&'a str>,
     ) -> BoxFuture<'a, Result<String, String>>;
 
+    #[allow(clippy::too_many_arguments)] // every reviewer gets the full evidence set
     fn review<'a>(
         &'a self,
         task: &'a str,

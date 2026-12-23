@@ -49,7 +49,7 @@ fn task_record_with_state(id: &str, state: TaskState) -> TaskRecord {
 }
 
 #[cfg(test)]
-mod tests {
+mod task_state_tests {
     use super::TaskState;
 
     #[test]

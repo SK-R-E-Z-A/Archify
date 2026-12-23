@@ -205,6 +205,8 @@ pub fn check_stalls(hub: &MonitoringHub) {
 pub(crate) static TEST_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
+// TEST_MUTEX only serializes these tests over the global registry; holding it across awaits is the point.
+#[allow(clippy::await_holding_lock)]
 mod tests {
     use super::*;
     use crate::agent_lifecycle::TrackerConfig;

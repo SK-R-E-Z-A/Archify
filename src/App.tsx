@@ -34,6 +34,19 @@ import { PlanCard, GraphCard, IterationTimeline, TaskResultCard } from "./compon
 import { TaskHistoryModal } from "./components/task/TaskHistoryModal";
 import { SessionsModal } from "./components/conversations/SessionsModal";
 
+type SettingsSection = "general" | "profiles" | "agents" | "models" | "instructions" | "skills" | "usage" | "appearance";
+const SETTINGS_SECTIONS: { id: SettingsSection; label: string; icon: IconName }[] = [
+  { id: "general", label: "General", icon: "settings" },
+  { id: "profiles", label: "Provider profiles", icon: "key" },
+  { id: "agents", label: "Coding agents", icon: "bot" },
+  { id: "models", label: "Models", icon: "cpu" },
+  { id: "instructions", label: "Instructions", icon: "book" },
+  { id: "skills", label: "Skills", icon: "sparkle" },
+  { id: "usage", label: "Token usage", icon: "gauge" },
+  { id: "appearance", label: "Appearance", icon: "sun" },
+];
+
+
 // Kept out of the initial bundle: xterm is only needed once the SHELL tab is
 // opened, and the workspace itself mounts lazily.
 const TerminalWorkspace = lazy(
@@ -57,7 +70,8 @@ function App() {
   const [agentWidth, setAgentWidth] = usePersistentState<number>("agent-width", 340);
   const [terminalHeight, setTerminalHeight] = usePersistentState<number>("terminal-height", 220);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  // One Settings screen in place of the old pop-ups; null shows the dashboard or project.
+  const [settings, setSettings] = useState<SettingsSection | null>(null);
   const [appearance, updateAppearance] = useAppearance();
   const [activeTerminal, setActiveTerminal] = useState("TERMINAL");
   // Mounted lazily the first time the SHELL tab is opened, then kept mounted
@@ -74,7 +88,6 @@ function App() {
     null,
   );
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
-  const [configModalOpen, setConfigModalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -86,10 +99,6 @@ function App() {
   const [taskReport, setTaskReport] = useState<TaskReport | null>(null);
   const [projectReportOpen, setProjectReportOpen] = useState(false);
   const [projectReport, setProjectReport] = useState<ProjectReport | null>(null);
-  const [instructionsOpen, setInstructionsOpen] = useState(false);
-  const [skillsOpen, setSkillsOpen] = useState(false);
-  const [tokenUsageOpen, setTokenUsageOpen] = useState(false);
-  const [modelPrefsOpen, setModelPrefsOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -100,14 +109,12 @@ function App() {
     null,
   );
   const [cliPresets, setCliPresets] = useState<CliAgentPreset[]>([]);
-  const [profilesOpen, setProfilesOpen] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false);
-  const [agentsOpen, setAgentsOpen] = useState(false);
-  // Esc closes the settings dialogs; panels with their own Esc handling (palette, notifications, activity, reports) keep it.
+  // Esc closes History and Conversations; panels with their own Esc handling (palette, notifications, activity, reports) keep it.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      for (const close of [setAppearanceOpen, setConfigModalOpen, setHistoryOpen, setInstructionsOpen, setSkillsOpen, setTokenUsageOpen, setModelPrefsOpen, setProfilesOpen, setSessionsOpen, setAgentsOpen]) close(false);
+      for (const close of [setHistoryOpen, setSessionsOpen]) close(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -489,6 +496,7 @@ function App() {
   }
 
   function switchProject(project: ProjectRecord) {
+    setSettings(null);
     setProjectPath(project.root);
     setTaskProfileId(project.provider_profile_id ?? "");
     showNotice(`Switched to ${project.name}`);
@@ -600,6 +608,7 @@ function App() {
     window.setTimeout(() => document.getElementById("ai-prompt")?.focus(), 0);
   };
   const goDashboard = () => {
+    setSettings(null);
     setProjectPath(null);
   };
 
@@ -610,8 +619,8 @@ function App() {
     "go-conversations": () => setSessionsOpen(true),
     "go-tasks": () => setHistoryOpen(true),
     "go-reports": () => activeProject && void loadProjectReport(activeProject.id),
-    "go-settings": () => setConfigModalOpen(true),
-    "go-help": () => setAppearanceOpen(true),
+    "go-settings": () => setSettings("general"),
+    "go-help": () => setSettings("appearance"),
     "toggle-sidebar": () => setSidebarOpen((open) => !open),
     "toggle-terminal": () => setTerminalOpen((open) => !open),
     "toggle-agent": () => setAgentOpen((open) => !open),
@@ -636,14 +645,14 @@ function App() {
     ...(activeProject
       ? [{ id: "project-report", title: "Open project report", group: "Tasks", icon: "report" as const, run: () => void loadProjectReport(activeProject.id) }]
       : []),
-    { id: "providers", title: "Provider settings", group: "Settings", icon: "settings", hint: shortcutLabel("go-settings"), run: () => setConfigModalOpen(true) },
-    { id: "profiles", title: "Provider profiles", group: "Settings", icon: "key", run: () => setProfilesOpen(true) },
-    { id: "agents", title: "Coding agents", group: "Settings", icon: "bot", run: () => setAgentsOpen(true) },
-    { id: "models", title: "Model preferences", group: "Settings", icon: "cpu", run: () => setModelPrefsOpen(true) },
-    { id: "instructions", title: "Instructions (ARCHIFY.md)", group: "Settings", icon: "book", run: () => setInstructionsOpen(true) },
-    { id: "skills", title: "Skills", group: "Settings", icon: "sparkle", run: () => setSkillsOpen(true) },
-    { id: "usage", title: "Token usage", group: "Settings", icon: "gauge", run: () => setTokenUsageOpen(true) },
-    { id: "appearance", title: "Appearance and shortcuts", group: "Settings", icon: "sun", hint: shortcutLabel("go-help"), run: () => setAppearanceOpen(true) },
+    { id: "providers", title: "Provider settings", group: "Settings", icon: "settings", hint: shortcutLabel("go-settings"), run: () => setSettings("general") },
+    { id: "profiles", title: "Provider profiles", group: "Settings", icon: "key", run: () => setSettings("profiles") },
+    { id: "agents", title: "Coding agents", group: "Settings", icon: "bot", run: () => setSettings("agents") },
+    { id: "models", title: "Model preferences", group: "Settings", icon: "cpu", run: () => setSettings("models") },
+    { id: "instructions", title: "Instructions (ARCHIFY.md)", group: "Settings", icon: "book", run: () => setSettings("instructions") },
+    { id: "skills", title: "Skills", group: "Settings", icon: "sparkle", run: () => setSettings("skills") },
+    { id: "usage", title: "Token usage", group: "Settings", icon: "gauge", run: () => setSettings("usage") },
+    { id: "appearance", title: "Appearance and shortcuts", group: "Settings", icon: "sun", hint: shortcutLabel("go-help"), run: () => setSettings("appearance") },
     { id: "toggle-theme", title: appearance.theme === "light" ? "Switch to Dark Red theme" : "Switch to Light theme", group: "Settings", icon: appearance.theme === "light" ? "moon" : "sun", run: () => updateAppearance({ theme: appearance.theme === "light" ? "dark" : "light" }) },
     { id: "toggle-sidebar", title: "Toggle sidebar", group: "View", icon: "panel-left", hint: shortcutLabel("toggle-sidebar"), run: () => setSidebarOpen((open) => !open) },
     { id: "toggle-terminal", title: "Toggle terminal", group: "View", icon: "panel-bottom", hint: shortcutLabel("toggle-terminal"), run: () => setTerminalOpen((open) => !open) },
@@ -664,9 +673,126 @@ function App() {
     </button>
   );
 
+  const settingsPage = (
+    <div className="ax-settings">
+      <nav className="ax-settings-nav" aria-label="Settings sections">
+        <h1 className="ax-title">Settings</h1>
+        {SETTINGS_SECTIONS.map((section) => (
+          <button
+            key={section.id}
+            type="button"
+            className={`ax-nav-item ${settings === section.id ? "active" : ""}`}
+            aria-current={settings === section.id ? "page" : undefined}
+            onClick={() => setSettings(section.id)}
+          >
+            <Icon name={section.icon} size={16} />
+            <span className="ax-nav-label">{section.label}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="ax-settings-host" key={settings ?? ""}>
+          <ProviderConfigModal
+            isOpen={settings === "general"}
+            onClose={() => setSettings(null)}
+            providerStatus={providerStatus}
+            onSaved={(status) => setProviderStatus(status)}
+          />
+          <ProfilesModal
+            isOpen={settings === "profiles"}
+            onClose={() => setSettings(null)}
+            projects={workspaceState?.projects ?? []}
+            profiles={profiles}
+            onChanged={async () => {
+              await refreshWorkspace();
+              try {
+                setProviderStatus(
+                  await invoke<ProviderStatus>("get_provider_status"),
+                );
+              } catch (error) {
+                console.error("Failed to refresh provider status:", error);
+              }
+            }}
+          />
+          <CodingAgentsModal
+            isOpen={settings === "agents"}
+            onClose={() => setSettings(null)}
+          />
+          <ModelPreferencesModal
+            isOpen={settings === "models"}
+            onClose={() => setSettings(null)}
+          />
+          {settings === "instructions" && (
+            <div className="config-modal-backdrop" onClick={() => setSettings(null)}>
+              <div className="config-modal feature-modal" onClick={(e) => e.stopPropagation()}>
+                <InstructionManager
+                  projectRoot={projectPath}
+                  projectId={activeProject?.id ?? null}
+                  onClose={() => setSettings(null)}
+                />
+              </div>
+            </div>
+          )}
+          {settings === "skills" && (
+            <div className="config-modal-backdrop" onClick={() => setSettings(null)}>
+              <div className="config-modal feature-modal" onClick={(e) => e.stopPropagation()}>
+                <SkillManager
+                  projectRoot={projectPath}
+                  onClose={() => setSettings(null)}
+                />
+              </div>
+            </div>
+          )}
+          <TokenUsageModal
+            isOpen={settings === "usage"}
+            onClose={() => setSettings(null)}
+            projects={workspaceState?.projects ?? []}
+          />
+          {settings === "appearance" && (
+            <div className="config-modal-backdrop" onClick={() => setSettings(null)}>
+              <div className="config-modal ax-appearance" role="dialog" aria-modal="true" aria-labelledby="ax-appearance-title" onClick={(e) => e.stopPropagation()}>
+                <div className="config-modal-header">
+                  <h2 id="ax-appearance-title">Appearance</h2>
+                  <button type="button" className="icon-button small" aria-label="Close" onClick={() => setSettings(null)}>
+                    <Icon name="x" size={12} />
+                  </button>
+                </div>
+                <div className="config-modal-body ax-appearance-body">
+                  <div className="form-row">
+                    <span className="ax-field-label">Theme</span>
+                    <Segmented label="Theme" value={appearance.theme} onChange={(theme) => updateAppearance({ theme })} options={[{ value: "dark", label: "Dark Red" }, { value: "light", label: "Light" }, { value: "system", label: "System" }]} />
+                  </div>
+                  <div className="form-row">
+                    <span className="ax-field-label">Text size</span>
+                    <Segmented label="Text size" value={appearance.fontSize} onChange={(fontSize) => updateAppearance({ fontSize })} options={[{ value: "s", label: "Small" }, { value: "m", label: "Medium" }, { value: "l", label: "Large" }]} />
+                  </div>
+                  <div className="form-row">
+                    <span className="ax-field-label">Density</span>
+                    <Segmented label="Density" value={appearance.density} onChange={(density) => updateAppearance({ density })} options={[{ value: "compact", label: "Compact" }, { value: "comfortable", label: "Comfortable" }, { value: "focus", label: "Focus" }]} />
+                  </div>
+                  <div className="form-row">
+                    <span className="ax-field-label">Motion</span>
+                    <Segmented label="Motion" value={appearance.motion} onChange={(motion) => updateAppearance({ motion })} options={[{ value: "system", label: "Follow Windows" }, { value: "reduced", label: "Reduced" }]} />
+                  </div>
+                  <h3 className="ax-h3">Keyboard shortcuts</h3>
+                  <ul className="ax-shortcuts">
+                    {SHORTCUTS.map((shortcut) => (
+                      <li key={shortcut.id}>
+                        <span>{shortcut.description}</span>
+                        <span className="kbd">{shortcutLabel(shortcut.id)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+      </div>
+    </div>
+  );
+
   return (
     <div
-      className={`ax-shell ${sidebarOpen ? "" : "sidebar-collapsed"} ${agentOpen ? "" : "agent-collapsed"}`}
+      className={`ax-shell ${sidebarOpen ? "" : "sidebar-collapsed"} ${agentOpen && !settings ? "" : "agent-collapsed"}`}
       style={{ "--agent-w": `${agentWidth}px`, "--terminal-h": `${terminalHeight}px` } as CSSProperties}
     >
       <a className="ax-skip" href="#ax-main">Skip to content</a>
@@ -686,7 +812,7 @@ function App() {
         </button>
 
         <nav className="ax-nav" aria-label="Main">
-          {navButton("grid", "Dashboard", goDashboard, { active: !projectPath })}
+          {navButton("grid", "Dashboard", goDashboard, { active: !projectPath && !settings })}
           {navButton("message", "Conversations", () => setSessionsOpen(true), { title: "Project conversations with the Prompt Agent" })}
           {navButton("history", "History", () => setHistoryOpen(true), { title: "Browse past tasks" })}
           {navButton("activity", "Activity", () => setActivityOpen(true))}
@@ -721,21 +847,22 @@ function App() {
 
         <div className="ax-section-label"><span>Configure</span></div>
         <nav className="ax-nav" aria-label="Configure">
-          {navButton("key", "Profiles", () => setProfilesOpen(true), { title: "Manage provider profiles" })}
-          {navButton("bot", "Agents", () => setAgentsOpen(true), { title: "Detected and registered coding agents" })}
-          {navButton("cpu", "Models", () => setModelPrefsOpen(true))}
-          {navButton("book", "Instructions", () => setInstructionsOpen(true), { title: "Global and project instructions" })}
-          {navButton("sparkle", "Skills", () => setSkillsOpen(true), { title: "Reusable task-specific skills" })}
-          {navButton("gauge", "Token usage", () => setTokenUsageOpen(true), { title: "Token Usage" })}
+          {navButton("key", "Profiles", () => setSettings("profiles"), { active: settings === "profiles", title: "Manage provider profiles" })}
+          {navButton("bot", "Agents", () => setSettings("agents"), { active: settings === "agents", title: "Detected and registered coding agents" })}
+          {navButton("cpu", "Models", () => setSettings("models"), { active: settings === "models" })}
+          {navButton("book", "Instructions", () => setSettings("instructions"), { active: settings === "instructions", title: "Global and project instructions" })}
+          {navButton("sparkle", "Skills", () => setSettings("skills"), { active: settings === "skills", title: "Reusable task-specific skills" })}
+          {navButton("gauge", "Token usage", () => setSettings("usage"), { active: settings === "usage", title: "Token Usage" })}
         </nav>
 
         <div className="ax-sidebar-foot">
-          {navButton("settings", "Settings", () => setConfigModalOpen(true), { title: "Provider and execution settings" })}
-          {navButton(appearance.theme === "light" ? "sun" : "moon", "Appearance", () => setAppearanceOpen(true))}
+          {navButton("settings", "Settings", () => setSettings("general"), { active: settings === "general", title: "Provider and execution settings" })}
+          {navButton(appearance.theme === "light" ? "sun" : "moon", "Appearance", () => setSettings("appearance"), { active: settings === "appearance" })}
         </div>
       </aside>
 
       <section className="ax-main" id="ax-main">
+        {settings ? settingsPage : (<>
         <header className="ax-header">
           {!sidebarOpen && (
             <button type="button" className="icon-button" title={`Show sidebar (${shortcutLabel("toggle-sidebar")})`} aria-label="Show sidebar" onClick={() => setSidebarOpen(true)}>
@@ -967,6 +1094,7 @@ function App() {
           )}
         </div>
 
+        </>)}
         {terminalOpen && (
           <ResizeHandle
             axis="y"
@@ -1075,7 +1203,7 @@ function App() {
         </footer>
       </section>
 
-      {agentOpen && (
+      {agentOpen && !settings && (
         <ResizeHandle axis="x" direction={-1} size={agentWidth} min={300} max={640} onResize={setAgentWidth} onToggle={() => setAgentOpen(false)} label="Resize agent panel" />
       )}
       <aside className="ax-agent" aria-label="Prompt Agent">
@@ -1191,53 +1319,8 @@ function App() {
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
 
-      {appearanceOpen && (
-        <div className="config-modal-backdrop" onClick={() => setAppearanceOpen(false)}>
-          <div className="config-modal ax-appearance" role="dialog" aria-modal="true" aria-labelledby="ax-appearance-title" onClick={(e) => e.stopPropagation()}>
-            <div className="config-modal-header">
-              <h2 id="ax-appearance-title">Appearance</h2>
-              <button type="button" className="icon-button small" aria-label="Close" onClick={() => setAppearanceOpen(false)}>
-                <Icon name="x" size={12} />
-              </button>
-            </div>
-            <div className="config-modal-body ax-appearance-body">
-              <div className="form-row">
-                <span className="ax-field-label">Theme</span>
-                <Segmented label="Theme" value={appearance.theme} onChange={(theme) => updateAppearance({ theme })} options={[{ value: "dark", label: "Dark Red" }, { value: "light", label: "Light" }, { value: "system", label: "System" }]} />
-              </div>
-              <div className="form-row">
-                <span className="ax-field-label">Text size</span>
-                <Segmented label="Text size" value={appearance.fontSize} onChange={(fontSize) => updateAppearance({ fontSize })} options={[{ value: "s", label: "Small" }, { value: "m", label: "Medium" }, { value: "l", label: "Large" }]} />
-              </div>
-              <div className="form-row">
-                <span className="ax-field-label">Density</span>
-                <Segmented label="Density" value={appearance.density} onChange={(density) => updateAppearance({ density })} options={[{ value: "compact", label: "Compact" }, { value: "comfortable", label: "Comfortable" }, { value: "focus", label: "Focus" }]} />
-              </div>
-              <div className="form-row">
-                <span className="ax-field-label">Motion</span>
-                <Segmented label="Motion" value={appearance.motion} onChange={(motion) => updateAppearance({ motion })} options={[{ value: "system", label: "Follow Windows" }, { value: "reduced", label: "Reduced" }]} />
-              </div>
-              <h3 className="ax-h3">Keyboard shortcuts</h3>
-              <ul className="ax-shortcuts">
-                {SHORTCUTS.map((shortcut) => (
-                  <li key={shortcut.id}>
-                    <span>{shortcut.description}</span>
-                    <span className="kbd">{shortcutLabel(shortcut.id)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </div>
-      )}
 
 
-      <ProviderConfigModal
-        isOpen={configModalOpen}
-        onClose={() => setConfigModalOpen(false)}
-        providerStatus={providerStatus}
-        onSaved={(status) => setProviderStatus(status)}
-      />
 
       <TaskHistoryModal
         isOpen={historyOpen}
@@ -1248,16 +1331,7 @@ function App() {
         onCancel={handleCancelTask}
       />
 
-      <TokenUsageModal
-        isOpen={tokenUsageOpen}
-        onClose={() => setTokenUsageOpen(false)}
-        projects={workspaceState?.projects ?? []}
-      />
 
-      <ModelPreferencesModal
-        isOpen={modelPrefsOpen}
-        onClose={() => setModelPrefsOpen(false)}
-      />
 
       <NotificationPanel
         isOpen={notificationsOpen}
@@ -1308,27 +1382,7 @@ function App() {
         onRefresh={() => projectReport && void loadProjectReport(projectReport.project_id)}
       />
 
-      <ProfilesModal
-        isOpen={profilesOpen}
-        onClose={() => setProfilesOpen(false)}
-        projects={workspaceState?.projects ?? []}
-        profiles={profiles}
-        onChanged={async () => {
-          await refreshWorkspace();
-          try {
-            setProviderStatus(
-              await invoke<ProviderStatus>("get_provider_status"),
-            );
-          } catch (error) {
-            console.error("Failed to refresh provider status:", error);
-          }
-        }}
-      />
 
-      <CodingAgentsModal
-        isOpen={agentsOpen}
-        onClose={() => setAgentsOpen(false)}
-      />
 
       <SessionsModal
         isOpen={sessionsOpen}
@@ -1340,33 +1394,12 @@ function App() {
         onChanged={refreshWorkspace}
         onConfigureProviders={() => {
           setSessionsOpen(false);
-          setProfilesOpen(true);
+          setSettings("profiles");
         }}
         onTaskCreated={handleSessionTaskCreated}
       />
 
-      {instructionsOpen && (
-        <div className="config-modal-backdrop" onClick={() => setInstructionsOpen(false)}>
-          <div className="config-modal feature-modal" onClick={(e) => e.stopPropagation()}>
-            <InstructionManager
-              projectRoot={projectPath}
-              projectId={activeProject?.id ?? null}
-              onClose={() => setInstructionsOpen(false)}
-            />
-          </div>
-        </div>
-      )}
 
-      {skillsOpen && (
-        <div className="config-modal-backdrop" onClick={() => setSkillsOpen(false)}>
-          <div className="config-modal feature-modal" onClick={(e) => e.stopPropagation()}>
-            <SkillManager
-              projectRoot={projectPath}
-              onClose={() => setSkillsOpen(false)}
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

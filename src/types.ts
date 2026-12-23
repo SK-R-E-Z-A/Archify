@@ -421,6 +421,7 @@ export type SessionMessage = {
   duration_ms: number | null;
   exit_code: number | null;
   error: string | null;
+  attachments?: { name: string; path: string; bytes: number }[];
 };
 
 export type SessionRecord = {

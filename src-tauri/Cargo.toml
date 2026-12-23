@@ -1,8 +1,8 @@
 [package]
 name = "archify"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local AI coding assistant with supervised task orchestration"
-authors = ["skrez"]
+authors = ["Reza"]
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
