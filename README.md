@@ -1,155 +1,201 @@
-# Archify
+<p align="center">
+  <img src="public/archify.svg" alt="Archify logo" width="96" height="96">
+</p>
 
-A local-first desktop AI coding assistant built with **Tauri v2**, **Rust**, and **React 19 / TypeScript**.
+<h1 align="center">Archify</h1>
 
-Describe a coding task, review the generated plan, approve it, and the app drives the full loop:
-**plan → execute → detect changed files → verify → review → iterate or complete**. Every transition is
-persisted, streamed to the UI, and recoverable after a restart.
+<p align="center">
+  <strong>A desktop AI coding assistant that plans first, asks before it acts, and proves what it changed.</strong>
+</p>
 
-## Highlights
+<p align="center">
+  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-d6163b">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-1f1f1f">
+  <img alt="Tauri v2" src="https://img.shields.io/badge/Tauri-v2-24c8db">
+  <img alt="Rust" src="https://img.shields.io/badge/backend-Rust-b7410e">
+  <img alt="React 19" src="https://img.shields.io/badge/frontend-React%2019-149eca">
+  <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-c9a96e">
+</p>
 
-- **Approval-gated execution** — no CLI command runs until you approve the plan.
-- **Supervised process execution** — on Windows, coding agents run inside a Job Object so cancellation,
-  timeouts, and app shutdown terminate the whole process tree, not just the direct child.
-- **Bounded output** — stdout/stderr are capped while still being drained, so a noisy CLI cannot hang or
-  exhaust memory.
-- **Snapshots and verification** — changed files are detected (Git or filesystem snapshot), verification
-  commands run with a five-minute hang guard, and evidence is retained in task history.
-- **Crash-safe history** — atomic writes with Windows backup/restore fallback, per-transition timestamps,
-  and interrupted tasks are cancelled on restart instead of silently re-executed.
-- **Credential hygiene** — provider-profile API keys are stored in Windows Credential Manager,
-  excluded from ordinary configuration and task-history serialization, and never returned to the UI;
-  well-known key environment variables are redacted from persisted task history.
-- **Provider flexibility** — test adapters, OpenAI-compatible cloud planners/reviewers (including local
-  loopback endpoints), and any CLI coding agent with configurable arguments.
-- **Bounded cloud transport** — HTTP responses are capped, requests have a hard timeout, and the curl
-  transport is terminated if a task is cancelled.
+<p align="center">
+  <img src="docs/screenshots/archify.png" alt="Archify running a task: the Live Work Graph, agent loop, terminal and Prompt Agent panel" width="900">
+</p>
 
-## Requirements
+---
 
-- Windows 10/11 (primary target) with **WebView2**
-- [Node.js](https://nodejs.org/) 20+ and npm
-- [Rust](https://www.rust-lang.org/tools/install) stable with the MSVC toolchain
-- For cloud planning: an OpenAI-compatible endpoint and API key (or a local endpoint such as Ollama/LM Studio)
-- For CLI execution: a coding CLI on `PATH` (for example `claude`, `codex`, `aider`, or a custom wrapper)
+## What it does
 
-## Run locally
+You describe a change in plain words. Archify's **Prompt Agent** turns it into a plan and waits for
+your approval. Only then does the **Coding Agent** (Claude Code, Codex, Aider or any CLI you choose)
+run in your project. Archify watches the files it changes, runs your tests, has the Prompt Agent review
+the result and sends it back for corrections until the work passes or the retry budget runs out.
 
-```bash
+```
+ describe ──► plan ──► you approve ──► execute ──► verify ──► review ──┬──► done
+                                          ▲                            │
+                                          └──────── correct ◄──────────┘
+```
+
+Every step is saved, streamed to the UI and survives a restart. Nothing runs without your approval.
+
+## Features
+
+**Work with agents**
+- **Approval-gated tasks.** No command runs until you approve the plan; you can reject it with a reason.
+- **Any coding agent.** Claude Code, Codex, Gemini CLI, Aider or a custom executable, detected
+  automatically or registered by hand.
+- **Any model.** OpenAI-compatible cloud endpoints, or local servers such as Ollama and LM Studio
+  with no API key.
+- **Conversations** per project that can be handed off as a task.
+- **Skills and instructions.** Reusable `SKILL.md` procedures and managed instructions, applied in a
+  fixed order to the planner and executor.
+
+**See what happened**
+- **Live Work Graph.** Plan, steps, attempts, corrections, verification, changed files and reviews as
+  a tree that updates while the task runs. Pan, zoom, filter, search, focus mode.
+- **Project Map.** Conversations, tasks, the areas of code they changed and the agents they used, all
+  linked.
+- **Observed vs. claimed.** Reports keep what Archify measured (exit codes, test results, file
+  changes) apart from what the agents say they did.
+- **Activity, notifications and token usage**, live, filterable and grouped by day, provider, model
+  and project.
+- **Built-in terminal** with the orchestrator log, executor output and a problems list.
+
+**Stay safe**
+- **Whole process trees stop.** On Windows each agent runs in a Job Object, so cancel, timeout and app
+  exit end every child process.
+- **Bounded everything.** Output is capped while still drained, executors time out after 30 minutes,
+  verification after 5.
+- **Crash-safe history.** Atomic writes with backup and restore; interrupted tasks are cancelled on
+  restart and never re-run on their own.
+- **Keys stay secret.** API keys live in Windows Credential Manager, are never sent to the UI and are
+  redacted from saved history.
+- **One coding task per project at a time**; different projects run in parallel.
+
+**Feels good to use**
+- Dark Red and Light themes, three text sizes, Compact/Comfortable/Focus density, reduced motion.
+- Command palette (`Ctrl+K`) and keyboard shortcuts for everything (`F1` lists them).
+- Resizable, collapsible sidebar, agent panel and terminal.
+
+## Install
+
+Archify is Windows-first. Build the installer from source (below), then run
+`Archify_0.1.0_x64-setup.exe`.
+
+- Works on 64-bit Windows 10 and 11, including Windows 11 on ARM through emulation.
+- Installs for the current user only, so no administrator rights are needed.
+- Includes Microsoft's WebView2 offline installer, so it works without internet. This is why the file
+  is about 290 MB.
+- Adds a Start menu entry and an uninstaller under **Settings → Apps**.
+
+> The installer is not code-signed yet, so Windows SmartScreen may warn the first time.
+> Choose **More info → Run anyway** for an installer you built yourself.
+
+## Build from source
+
+**You need:** Windows 10 or 11, [Node.js](https://nodejs.org/) 20+,
+[Rust](https://www.rust-lang.org/tools/install) stable with the MSVC toolchain.
+
+```powershell
+git clone https://github.com/SK-R-E-Z-A/Archify.git
+cd Archify
 npm install
+```
+
+Run the app in development:
+
+```powershell
 npm run tauri dev
 ```
 
-The frontend alone can be previewed with `npm run dev` (Tauri commands will be unavailable in a plain
-browser).
+Build the release and installer:
 
-## Build a release
-
-```bash
+```powershell
 npm run tauri build
 ```
 
-Artifacts are written under `src-tauri/target/release/`:
+The installer lands in `src-tauri/target/release/bundle/nsis/`. The first build downloads the WebView2
+offline installer, so it needs internet once.
 
-- `archify.exe` — standalone executable
-- `bundle/nsis/Archify_0.1.0_x64-setup.exe` — the Windows installer
+`npm run dev` opens the UI alone in a browser with sample data, which is handy for design work.
 
-The installer:
+## Set up providers
 
-- runs on 64-bit Windows 10 and 11 (and on Windows 11 on ARM through x64 emulation); Windows 7 and 8
-  are not supported because Microsoft no longer ships WebView2 for them;
-- installs for the current user only, so it needs no administrator rights;
-- carries the WebView2 offline installer and sets it up silently if the PC lacks it, so it works
-  without an internet connection (this is why it is about 130 MB);
-- links the Visual C++ runtime statically, so no redistributable is needed;
-- adds a Start menu entry and an uninstaller under Settings → Apps.
+Open **Settings** (or **Profiles** for per-project setups) and choose:
 
-Building it downloads the WebView2 offline installer once, so the build machine needs internet.
-
-If the installer reports "Error opening file for writing" for `archify.exe`, it is running at Low integrity.
-That happens when it is started from a folder with a Low integrity label (some sandboxed tools label their
-workspace this way; check with `icacls <folder>`). Copy the installer to a normal folder such as Downloads
-and run it from there. An older MSI install of Archify should be removed first in Settings → Apps.
-
-To compile without creating installers:
-
-```bash
-npm run tauri build -- --no-bundle
-```
-
-> The 0.1.0 installers are not code-signed. Windows SmartScreen may warn on first launch; use
-> "More info → Run anyway" after verifying the artifact you built.
-
-## Configuration
-
-Open **Provider Configuration** in the app to choose:
-
-| Setting | Values |
+| Setting | Options |
 | --- | --- |
-| Planner / reviewer | `test` (offline adapter) or `cloud_http` (OpenAI-compatible) |
-| Executor | `test` (offline adapter) or `process_cli` |
-| Cloud endpoint | Chat-completions URL, e.g. `https://api.openai.com/v1/chat/completions` |
-| Model | Provider model name |
-| API key | Saved per provider profile in Windows Credential Manager; never returned to the UI |
-| CLI executable | Resolvable command, e.g. `claude` or an absolute path |
-| CLI args | Passed to the CLI; the prompt is written to stdin |
-| Verification command | e.g. `cargo test`, `npm test`, `npx tsc --noEmit` |
-| Max iterations | 1–10 |
-| Ignored directories | Excluded from change detection |
+| Planner and reviewer | `test` (offline, simulated) or `cloud_http` (any OpenAI-compatible endpoint) |
+| Executor | `test` (offline, simulated) or `process_cli` (a real coding agent) |
+| Endpoint and model | e.g. `https://api.openai.com/v1`, or `http://127.0.0.1:11434/v1` for Ollama |
+| API key | Stored in Windows Credential Manager; not needed for local endpoints |
+| CLI executable and args | e.g. `claude` with `-p, --output-format, stream-json` |
+| Verification command | e.g. `npm test`, `cargo test`, `npx tsc --noEmit` |
+| Max iterations | 1–10 review rounds |
+| Ignored folders | Left out of change detection |
 
-The following environment variables are supported as fallbacks and are redacted from history:
+The `test` providers run the whole workflow offline, so you can try Archify without any account.
 
-`PLANNER_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`,
-`CLAUDE_API_KEY`.
-
-Non-secret provider settings persist to the app data directory
-(`%APPDATA%\com.skrez.archify\provider_config.json` on Windows). Task history is stored as
-JSON under `%APPDATA%\com.skrez.archify\task_history\`. Headless/test builds use an isolated
-scratch directory instead.
-
-> Starting a task requires a configured planner and executor. In `test` mode the built-in adapters run
-> offline and are useful for trying the full workflow without credentials.
+Keys can also come from `PLANNER_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`,
+`ANTHROPIC_AUTH_TOKEN` or `CLAUDE_API_KEY`; these are redacted from history too. Settings and task
+history are stored under `%APPDATA%\com.skrez.archify\`.
 
 ## Project layout
 
 ```
-src/                     React + TypeScript UI
-src-tauri/src/
-  lib.rs                 Tauri commands, window setup, directory listing
-  models.rs              Task, plan, graph, provider, and verification models
-  orchestrator.rs        Task lifecycle, persistence, recovery, redaction
-  verification.rs        Snapshots, changed-file detection, verification runner
-  providers/
-    cloud_http.rs        OpenAI-compatible planner/reviewer
-    process_cli.rs       Supervised CLI executor (bounded output, timeouts)
-    windows_job.rs       Windows Job Object process-tree control
-    test_adapter.rs      Deterministic offline adapters
-  tests.rs               Integration and regression tests
+src/                         React 19 + TypeScript UI
+  App.tsx, shell.css         App shell: sidebar, dashboard, task panel, agent panel
+  styles/                    Design tokens and shared controls (tokens.css, base.css)
+  components/graph/          Live Work Graph and Project Map
+  components/                Notifications, Activity, reports, timeline, palette
+  features/                  Skills, instructions, terminal
+  settings/                  Provider, profile, agent, model and usage dialogs
+  dev/                       Sample backend for the browser preview
+src-tauri/src/               Rust backend
+  lib.rs                     Tauri commands
+  workspace.rs               Projects, queue, scheduler, persistence, recovery
+  orchestrator.rs            Plan → execute → verify → review loop
+  verification.rs            Change detection and verification runs
+  providers/                 Cloud planner, CLI executor, Job Objects, test adapters
+  skills.rs, instructions.rs Skills and managed instructions
+  monitoring.rs              Live event hub, activity and notifications
+  token_usage.rs             Usage tracking
+  report_markdown.rs         Markdown reports
+src-tauri/tests/             Integration tests
+docs/                        Design system, UI vision, graph notes
 ```
 
 ## Testing
 
-```bash
-cd src-tauri
-cargo test --all-targets        # backend suite
+```powershell
+cd src-tauri; cargo test --no-fail-fast    # 354 backend tests
 ```
 
-```bash
-npx tsc --noEmit                # TypeScript type check
-npm run build                   # production frontend build
+```powershell
+npm test                                   # 81 frontend tests (Vitest)
 ```
 
-Node-based process tests skip automatically when `node` is not resolvable.
+```powershell
+npx tsc --noEmit; npm run build            # type check and production build
+```
 
-## Safety model
+## Troubleshooting
 
-- A task cannot start while another task is active (checked in memory and in recovered history).
-- Cancellation stops the executor process tree and persists a terminal `Cancelled` state.
-- Timeouts: 30 minutes for executor processes, 5 minutes for verification commands.
-- Interrupted tasks are marked `Cancelled` on restart and are never re-executed automatically.
-- History writes are atomic; a failed replacement restores the previous complete record.
-- A panic inside the planning or execution loop fails the task instead of leaving it active forever.
+**"Error opening file for writing … archify.exe" during install.** The installer was started from a
+folder with a Low integrity label (some sandboxed tools mark their workspace this way, check with
+`icacls <folder>`). Copy the installer to a normal folder such as Downloads and run it from there.
+Remove any older MSI install of Archify first in **Settings → Apps**.
+
+## Design
+
+Archify's look is black, crimson and champagne gold. The rules live in
+[docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and the full spec in [docs/UI_VISION.md](docs/UI_VISION.md).
 
 ## Status
 
-Version 0.1.0 — first usable release. Single-window desktop app; Windows is the primary supported target.
+Version 0.1.0, the first usable release. Windows is the supported platform; the Unix process-group
+code is written but not yet tested on Linux or macOS.
+
+## License
+
+[MIT](LICENSE)
