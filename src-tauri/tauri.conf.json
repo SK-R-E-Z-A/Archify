@@ -34,7 +34,7 @@
       "nsis"
     ],
     "publisher": "Reza",
-    "copyright": "© 2026 Reza. MIT License.",
+    "copyright": "© 2026 Saiful Kabir Reza. Apache License 2.0.",
     "category": "DeveloperTool",
     "shortDescription": "Local AI coding assistant with supervised task orchestration",
     "longDescription": "Archify plans, executes, verifies, and reviews coding tasks locally. It supports test adapters, OpenAI-compatible cloud planners, and local CLI coding agents.",

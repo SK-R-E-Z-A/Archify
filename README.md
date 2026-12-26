@@ -14,7 +14,7 @@
   <img alt="Tauri v2" src="https://img.shields.io/badge/Tauri-v2-24c8db">
   <img alt="Rust" src="https://img.shields.io/badge/backend-Rust-b7410e">
   <img alt="React 19" src="https://img.shields.io/badge/frontend-React%2019-149eca">
-  <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-c9a96e">
+  <img alt="Apache 2.0 License" src="https://img.shields.io/badge/license-Apache%202.0-c9a96e">
 </p>
 
 <p align="center">
@@ -200,4 +200,5 @@ the release.
 
 ## License
 
-[MIT](LICENSE)
+Licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Saiful Kabir Reza.
+If you share this project or something built from it, keep the [NOTICE](NOTICE) file, which credits the author.
